@@ -320,5 +320,27 @@ class TestF50BotGreeting(unittest.TestCase):
             "Добрый день, по маслу выйдет 4 500 с фильтром."))
 
 
+class TestF51AutoGreeting(unittest.TestCase):
+    """F51 (29.11): движок сам шлёт авто-приветствие в новый чат Авито
+    (тариф «Микро-Бизнес» не даёт сохранить Salesbot — проверено в UI:
+    «Сохранить» молча отклоняется). Свой текст приветствия обязан
+    распознаваться GREETING_RE, иначе лестница дожима примет его за
+    содержательный ответ и начнёт дожимать неотвеченного клиента."""
+
+    def test_own_greeting_matches_greeting_re(self):
+        self.assertTrue(C.GREETING_RE.match(C.T_GREETING))
+
+    def test_greeting_mentions_handoff_to_master(self):
+        # формулировка «передам мастеру» — якорь GREETING_RE и обещание
+        # клиенту, что ответит человек
+        self.assertIn("передам мастеру", C.T_GREETING)
+
+    def test_fresh_window_covers_night_gap(self):
+        # чат, начатый в 21:30, приветствуется утром в 9:00 (11,5 ч) —
+        # окно свежести обязано это покрывать, но не тянуть многодневный хвост
+        self.assertGreaterEqual(C.GREET_FRESH_H, 12)
+        self.assertLessEqual(C.GREET_FRESH_H, 48)
+
+
 if __name__ == "__main__":
     unittest.main()
