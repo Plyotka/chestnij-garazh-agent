@@ -1540,8 +1540,10 @@ def run():
                         log(f"  {cname}: приветствие не ушло ({e})")
                         skipped.append({"uid": uid, "reason": f"приветствие не ушло ({e})"})
                 else:
-                    skipped.append({"uid": uid, "reason": "Бадри ещё не отвечал — агент молчит"})
-                    log(f"  {cname}: Бадри ещё не отвечал — пропуск")
+                    why = (f"приветствие отложено ({'DRY_RUN' if DRY_RUN else 'вне окна отправки'})"
+                           if fresh else "Бадри ещё не отвечал — агент молчит")
+                    skipped.append({"uid": uid, "reason": why})
+                    log(f"  {cname}: {why}")
                 continue
 
             # F38 (кейс Василий 14.11): клиент написал из ВТОРОГО чата — без
