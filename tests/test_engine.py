@@ -296,5 +296,29 @@ class TestF49NoCallbackWhenArrived(unittest.TestCase):
         self.assertFalse(any(c[0][0] == "PATCH" for c in amo_mock.call_args_list))
 
 
+class TestF50BotGreeting(unittest.TestCase):
+    """F50 (29.11): авто-приветствие бота amo («…передам мастеру, он ответит
+    вам здесь») распознаётся как «только приветствие» — сделка НЕ считается
+    разобранной, первичный ответ по существу остаётся за Бадри."""
+
+    TEMPLATE = ("Здравствуйте!🙂\n\nЭто «Честный Гараж» — автосервис. "
+                "Напишите, что нужно (диагностика, ремонт двигателя, ходовая, "
+                "замена масла, ГРМ, сцепление, шиномонтаж) — и я передам "
+                "мастеру, он ответит вам здесь.")
+
+    def test_bot_template_is_greeting(self):
+        self.assertTrue(C.GREETING_RE.match(self.TEMPLATE))
+
+    def test_bare_greeting_still_matches(self):
+        self.assertTrue(C.GREETING_RE.match("Здравствуйте!"))
+        self.assertTrue(C.GREETING_RE.match("Добрый день."))
+
+    def test_substantive_answer_not_greeting(self):
+        self.assertFalse(C.GREETING_RE.match(
+            "Здравствуйте! Замена ГРМ на Рапид — 12 000, записываю на субботу."))
+        self.assertFalse(C.GREETING_RE.match(
+            "Добрый день, по маслу выйдет 4 500 с фильтром."))
+
+
 if __name__ == "__main__":
     unittest.main()
