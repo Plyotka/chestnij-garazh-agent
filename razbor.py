@@ -553,6 +553,25 @@ def process_unsorted(now):
                 phone = norm_phone(str(meta.get("from") or ""))
                 dup = find_open_lead_by_phone(phone)
                 if dup:
+                    # F49 (кейсы #38040311/#38021961 29.11): сделка уже в
+                    # «Приехал» — клиент на сервисе, в прямом контакте с
+                    # мастером; задача «перезвонить по пропущенному» — шум,
+                    # который владелец видит как «звонил, а оно опять
+                    # появилось». Только заметка, задачу не ставим.
+                    try:
+                        st_dup = http("GET", f"{AMO_BASE}/api/v4/leads/{dup}",
+                                      token=AMO_TOKEN).get("status_id")
+                    except Exception:
+                        st_dup = None
+                    if st_dup == ST_PRIEHAL:
+                        if not DRY_RUN:
+                            amo("POST", f"/api/v4/leads/{dup}/notes", [{"note_type": "common", "params": {
+                                "text": f"Пропущенный {phone} ({now.strftime('%d.%m.%Y %H:%M')}) — сделка "
+                                        f"уже в «Приехал», клиент на сервисе в прямом контакте; задача "
+                                        f"перезвона НЕ поставлена (F49)."}}])
+                        log(f"  лоток: пропущенный {phone} — сделка {dup} в «Приехал», перезвон не нужен (F49)")
+                        handled += 1
+                        continue
                     # F41: если с этим номером УЖЕ был содержательный разговор
                     # (звонок ≥30 сек за последние сутки) — перезвон НЕ нужен:
                     # «перезвонить» поверх состоявшегося контакта = дубль

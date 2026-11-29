@@ -273,5 +273,28 @@ class TestF47SweepGhosts(unittest.TestCase):
         self.assertNotIn(5, closed_ids)        # одиночная задача жива
 
 
+class TestF49NoCallbackWhenArrived(unittest.TestCase):
+    """F49 (кейсы #38040311/#38021961 29.11): пропущенный от номера, чья сделка
+    уже в «Приехал», — задача перезвона НЕ ставится (клиент на сервисе, в
+    прямом контакте), только заметка. Иначе «он звонил, а оно опять появилось»."""
+
+    def test_priedet_lead_no_task(self):
+        from datetime import datetime
+        unsorted_resp = {"_embedded": {"unsorted": [
+            {"source_name": "Пропущенный звонок", "uid": "u1",
+             "metadata": {"from": "79991112233"}}]}}
+        with mock.patch.object(R, "amo_get", return_value=unsorted_resp), \
+             mock.patch.object(R, "find_open_lead_by_phone", return_value=555), \
+             mock.patch.object(R, "http", return_value={"status_id": R.ST_PRIEHAL}), \
+             mock.patch.object(R, "amo") as amo_mock, \
+             mock.patch.object(R, "DRY_RUN", False):
+            handled = R.process_unsorted(datetime.now())
+        self.assertEqual(handled, 1)
+        urls = [c[0][1] for c in amo_mock.call_args_list]
+        self.assertIn("/api/v4/leads/555/notes", urls)          # заметка есть
+        self.assertNotIn("/api/v4/tasks", urls)                 # задачи НЕТ
+        self.assertFalse(any(c[0][0] == "PATCH" for c in amo_mock.call_args_list))
+
+
 if __name__ == "__main__":
     unittest.main()
