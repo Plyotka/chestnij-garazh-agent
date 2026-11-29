@@ -47,6 +47,7 @@ ST_SUCCESS = 142           # Успешно
 PHONE_FIELD = 1133163      # поле «Телефон» в контактах (code PHONE, multitext)
 PHONE_RE = re.compile(r"(?:\+7|8)[\s\-(]*\d{3}[\s\-)]*[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}")
 ST_CLOSED = 143            # Закрыто не реализовано
+JOURNAL_LEAD = 37575635    # служебная карточка «Kimi — журнал прогонов» — не трогать
 LOSS_NE_NASH_PROFIL = 24763846
 LOSS_NE_DOZVON = 24853446  # Не дозвонились
 # F46: терминальные результаты задач, закрытых человеком («не актуально»,
@@ -289,6 +290,19 @@ def upsert_task(lead_id, text, responsible_id, complete_till):
     уже есть открытым — обновляем его (ответственный/срок/текст). Если действие
     сменилось — старую открытую ЗАКРЫВАЕМ (не редактируем), создаём НОВУЮ.
     Если ничего нет — создаём новую."""
+    # F48: на закрытой сделке (142/143) задачи не ставим и не обновляем —
+    # открытые «мои» на ней закрываем. Инцидент 29.11: 22 «задачи-призрака»
+    # висели на закрытых сделках, владелец обзванивал людей по кругу.
+    if lead_id != JOURNAL_LEAD:
+        try:
+            st = http("GET", f"{AMO_BASE}/api/v4/leads/{lead_id}",
+                      token=AMO_TOKEN).get("status_id")
+        except Exception:
+            st = None  # не смогли проверить — работаем как раньше
+        if st in (ST_SUCCESS, ST_CLOSED):
+            close_my_tasks(lead_id)
+            log(f"  upsert_task: сделка {lead_id} закрыта (статус {st}) — задача не ставится (F48)")
+            return
     resp = amo_get(
         f"/api/v4/tasks?filter[entity_id]={lead_id}&filter[entity_type][]=leads&filter[is_completed]=0&limit=100"
     )
@@ -373,6 +387,61 @@ def carry_overdue_tasks(now):
         url = nxt.get("href")
     log(f"шаг 0: перенесено {len(moved)}, закрыто {len(closed)} просроченных задач")
     return {"moved": len(moved), "closed": len(closed)}
+
+
+def sweep_closed_lead_tasks(now):
+    """F47: «задачи-призраки» — открытые задачи на ЗАКРЫТЫХ сделках (142/143).
+    carry_overdue_tasks берёт только ПРОСРОЧЕННЫЕ, а у призраков срок в будущем
+    (перенесены вечерним прогоном на «завтра 10:00») — они висели неделями, и
+    владелец обзванивал людей по кругу (инцидент 29.11: 22 призрака на закрытых
+    сделках). Чистим ВСЕ открытые задачи на закрытых сделках каждый прогон.
+    Служебная карточка журнала не трогается. Плюс дедуп: на живой сделке
+    больше одной открытой Kimi-задачи — оставляем новейшую, остальные закрываем
+    (upsert_task гарантирует одну; больше — аномалия, кейс Георгий #37908455)."""
+    to_close, dedup = [], []
+    by_lead = {}
+    url = f"{AMO_BASE}/api/v4/tasks?filter[is_completed]=0&limit=250"
+    while url:
+        resp = http("GET", url, token=AMO_TOKEN)
+        tasks = embedded(resp, "tasks")
+        lead_ids = sorted({t["entity_id"] for t in tasks
+                           if t.get("entity_type") == "leads" and t.get("entity_id")
+                           and t["entity_id"] != JOURNAL_LEAD})
+        statuses = {}
+        for i in range(0, len(lead_ids), 50):
+            ids = lead_ids[i:i + 50]
+            qs = "&".join(f"filter[id][]={x}" for x in ids)
+            lr = amo_get(f"/api/v4/leads?{qs}&limit=250")
+            for l in embedded(lr, "leads"):
+                statuses[l["id"]] = l.get("status_id")
+        for t in tasks:
+            if t.get("entity_type") != "leads" or not t.get("entity_id"):
+                continue
+            lid = t["entity_id"]
+            if lid == JOURNAL_LEAD:
+                continue
+            if statuses.get(lid) in (ST_SUCCESS, ST_CLOSED):
+                to_close.append({"id": t["id"], "is_completed": True})
+            elif (t.get("text") or "").startswith(("Kimi для", "Далее:")):
+                by_lead.setdefault(lid, []).append(t)
+        nxt = (resp.get("_links") or {}).get("next") or {}
+        url = nxt.get("href")
+    for lid, ts in by_lead.items():
+        if len(ts) > 1:
+            ts.sort(key=lambda t: t.get("created_at") or 0)
+            for old in ts[:-1]:
+                dedup.append({"id": old["id"], "is_completed": True})
+            log(f"  F47 дедуп: сделка {lid} — {len(ts)} открытых Kimi-задач, "
+                f"оставлена новейшая, закрыто {len(ts) - 1}")
+    patch = to_close + dedup
+    if DRY_RUN:
+        log(f"  DRY_RUN F47: закрыть призраков {len(to_close)}, дублей {len(dedup)}")
+    elif patch:
+        for i in range(0, len(patch), 50):
+            amo("PATCH", "/api/v4/tasks", patch[i:i + 50])
+        log(f"F47: закрыто задач-призраков на закрытых сделках {len(to_close)}, "
+            f"дублей на живых {len(dedup)}")
+    return {"ghosts": len(to_close), "dedup": len(dedup)}
 
 
 # ---------------- лоток «Неразобранное» (unsorted) ----------------
@@ -1111,6 +1180,9 @@ def run():
     # ШАГ 0: перенос просроченных задач (правило 28.10)
     overdue = carry_overdue_tasks(now)
 
+    # ШАГ 0.5 (F47): чистка задач-призраков на закрытых сделках + дедуп Kimi-задач
+    swept = sweep_closed_lead_tasks(now)
+
     # лоток «Неразобранное»: пропущенные из телефонии принимаем в воронку
     unsorted_handled = process_unsorted(now)
 
@@ -1278,6 +1350,7 @@ def run():
         "run": now.strftime("%d.%m.%Y %H:%M"),
         "dry_run": DRY_RUN,
         "overdue": overdue,
+        "ghost_sweep": swept,
         "unsorted_missed": unsorted_handled,
         "phones_repaired": repaired_phones,
         "processed": len(processed),

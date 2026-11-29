@@ -171,5 +171,107 @@ class TestVoisiClean(unittest.TestCase):
         self.assertEqual(clean, "текст конец")
 
 
+from unittest import mock
+
+
+class TestF48NoTasksOnClosedLeads(unittest.TestCase):
+    """F48 (инцидент 29.11): upsert_task на закрытой сделке (142/143) не создаёт
+    задачу, а открытые «мои» закрывает. 22 «задачи-призрака» висели на закрытых
+    сделках — владелец обзванивал людей по кругу."""
+
+    def test_closed_lead_no_create(self):
+        with mock.patch.object(R, "http", return_value={"status_id": 143}), \
+             mock.patch.object(R, "close_my_tasks") as close_mock, \
+             mock.patch.object(R, "amo_get") as get_mock, \
+             mock.patch.object(R, "amo") as amo_mock:
+            R.upsert_task(123, "Kimi для Бадри: Перезвонить", R.BADRI, 9999999999)
+        close_mock.assert_called_once_with(123)
+        get_mock.assert_not_called()   # до списка задач даже не дошли
+        amo_mock.assert_not_called()   # ничего не создано
+
+    def test_success_lead_no_create(self):
+        with mock.patch.object(R, "http", return_value={"status_id": 142}), \
+             mock.patch.object(R, "close_my_tasks") as close_mock, \
+             mock.patch.object(R, "amo") as amo_mock:
+            R.upsert_task(123, "Kimi для Константина: Когда приедет?", R.KONSTANTIN, 9999999999)
+        close_mock.assert_called_once_with(123)
+        amo_mock.assert_not_called()
+
+    def test_open_lead_creates(self):
+        with mock.patch.object(R, "http", return_value={"status_id": 88470418}), \
+             mock.patch.object(R, "amo_get", return_value={"_embedded": {"tasks": []}}), \
+             mock.patch.object(R, "amo") as amo_mock:
+            R.upsert_task(123, "Kimi для Бадри: Перезвонить", R.BADRI, 9999999999)
+        self.assertEqual(amo_mock.call_count, 1)
+        self.assertEqual(amo_mock.call_args[0][0], "POST")
+
+    def test_status_check_failed_still_works(self):
+        # API лежит — работаем как раньше, задачу ставим
+        with mock.patch.object(R, "http", side_effect=Exception("429")), \
+             mock.patch.object(R, "amo_get", return_value={"_embedded": {"tasks": []}}), \
+             mock.patch.object(R, "amo") as amo_mock:
+            R.upsert_task(123, "Kimi для Бадри: Перезвонить", R.BADRI, 9999999999)
+        self.assertEqual(amo_mock.call_count, 1)
+
+
+class TestF47SweepGhosts(unittest.TestCase):
+    """F47 (инцидент 29.11): чистка ВСЕХ открытых задач на закрытых сделках
+    (carry_overdue_tasks берёт только просроченные — призраки со сроком
+    «завтра 10:00» висели неделями). Дедуп: 2+ открытых Kimi-задач на живой
+    сделке → оставляем новейшую."""
+
+    def _run_sweep(self):
+        tasks = [
+            {"id": 1, "entity_type": "leads", "entity_id": 100, "created_at": 10,
+             "text": "Kimi для Бадри: Перезвонить"},                       # призрак
+            {"id": 2, "entity_type": "leads", "entity_id": 101, "created_at": 20,
+             "text": "Kimi для Константина: Когда приедет? старая"},        # дубль старый
+            {"id": 3, "entity_type": "leads", "entity_id": 101, "created_at": 30,
+             "text": "Kimi для Константина: пригнать завтра"},              # дубль новый — оставить
+            {"id": 4, "entity_type": "leads", "entity_id": R.JOURNAL_LEAD,
+             "created_at": 40, "text": "Kimi: проверить баланс"},           # журнал — не трогаем
+            {"id": 5, "entity_type": "leads", "entity_id": 102, "created_at": 50,
+             "text": "Kimi для Бадри: Перезвонить"},                       # живой, одна — ок
+            {"id": 6, "entity_type": "contacts", "entity_id": 100,
+             "created_at": 60, "text": "не сделка"},                        # не сделка — пропуск
+        ]
+        leads = {100: {"id": 100, "status_id": 143},
+                 101: {"id": 101, "status_id": 88470418},
+                 102: {"id": 102, "status_id": 88470422},
+                 R.JOURNAL_LEAD: {"id": R.JOURNAL_LEAD, "status_id": 143}}
+
+        def fake_http(method, url, token=None, **kw):
+            if "/api/v4/tasks" in url:
+                return {"_embedded": {"tasks": tasks}}
+            raise AssertionError(f"неожиданный http {method} {url}")
+
+        def fake_amo_get(path):
+            if path.startswith("/api/v4/leads?"):
+                out = []
+                for part in path.split("filter[id][]=")[1:]:
+                    lid = int(part.split("&")[0])
+                    if lid in leads:
+                        out.append(leads[lid])
+                return {"_embedded": {"leads": out}}
+            raise AssertionError(f"неожиданный amo_get {path}")
+
+        with mock.patch.object(R, "http", side_effect=fake_http), \
+             mock.patch.object(R, "amo_get", side_effect=fake_amo_get), \
+             mock.patch.object(R, "amo") as amo_mock, \
+             mock.patch.object(R, "DRY_RUN", False):
+            res = R.sweep_closed_lead_tasks(None)
+        closed_ids = sorted(p["id"] for call in amo_mock.call_args_list
+                            for p in call[0][2])
+        return res, closed_ids
+
+    def test_ghosts_and_dups_closed(self):
+        res, closed_ids = self._run_sweep()
+        self.assertEqual(res, {"ghosts": 1, "dedup": 1})
+        self.assertEqual(closed_ids, [1, 2])   # призрак + старый дубль
+        self.assertNotIn(4, closed_ids)        # журнал цел
+        self.assertNotIn(3, closed_ids)        # новейшая задача жива
+        self.assertNotIn(5, closed_ids)        # одиночная задача жива
+
+
 if __name__ == "__main__":
     unittest.main()
