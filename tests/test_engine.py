@@ -330,6 +330,17 @@ class TestF51AutoGreeting(unittest.TestCase):
     def test_own_greeting_matches_greeting_re(self):
         self.assertTrue(C.GREETING_RE.match(C.T_GREETING))
 
+    def test_ack_greeting_matches_greeting_re(self):
+        # F52: вариант «принял запрос — передал мастеру» тоже обязан
+        # распознаваться как приветствие (F34/F50/страж дожима)
+        self.assertTrue(C.GREETING_RE.match(C.T_GREETING_ACK))
+
+    def test_ack_greeting_does_not_reask(self):
+        # F52 (кейс Алексей Игнатенко 29.11): клиент уже описал запрос —
+        # подтверждение не должно переспрашивать «что нужно»
+        self.assertNotIn("Напишите, что нужно", C.T_GREETING_ACK)
+        self.assertIn("передал мастеру", C.T_GREETING_ACK)
+
     def test_greeting_mentions_handoff_to_master(self):
         # формулировка «передам мастеру» — якорь GREETING_RE и обещание
         # клиенту, что ответит человек
