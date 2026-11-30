@@ -379,21 +379,20 @@ def transcribe_audio(data):
 # ---------- amo ----------
 
 def recent_calls(now_ts):
-    # ВАЖНО: filter[created_at] на /api/v4/leads/notes сервером ИГНОРИРУЕТСЯ
-    # (проверено 30.11: страница отдаёт заметки месячной давности) — поэтому
-    # листаем от новых к старым и отсекаем окно на клиенте.
+    # ВАЖНО: /api/v4/leads/notes ИГНОРИРУЕТ filter[created_at] и
+    # order[created_at] (проверено 30.11: отдаёт всё с начала времён по
+    # возрастанию; работает только filter[note_type]) — поэтому листаем
+    # ВСЕ страницы и отсекаем окно на клиенте. Всего звонков ~700 (3 стр.).
     frm = now_ts - LOOKBACK_H * 3600
     out, page = [], 1
-    while page <= 10:
+    while page <= 20:
         d = amo_get(f"/api/v4/leads/notes?limit=250&page={page}"
-                    f"&filter[note_type][]=call_in&filter[note_type][]=call_out"
-                    f"&order[created_at]=desc")
+                    f"&filter[note_type][]=call_in&filter[note_type][]=call_out")
         batch = (d.get("_embedded") or {}).get("notes") or []
         if not batch:
             break
-        fresh = [n for n in batch if (n.get("created_at") or 0) >= frm]
-        out += fresh
-        if len(fresh) < len(batch):  # встретили старьё — дальше только оно
+        out += [n for n in batch if (n.get("created_at") or 0) >= frm]
+        if len(batch) < 250:
             break
         page += 1
     return out
