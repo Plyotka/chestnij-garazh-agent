@@ -397,6 +397,27 @@ class TestTranscribe(unittest.TestCase):
         self.assertEqual([s["tag"] for s in segs], ["0", "1"])   # сортировка по времени
         self.assertEqual(segs[1]["text"], "Сырой текст.")        # нормализация предпочтена
 
+    def test_final_index_is_per_channel(self):
+        # баг первого прогона 30.11: finalIndex нумеруется ВНУТРИ канала;
+        # глобальный ключ склеивал реплики разных спикеров
+        events = [
+            {"result": {"audioCursors": {"finalIndex": "0"},
+                        "final": {"alternatives": [{"text": "алло", "words": [{"startTimeMs": "0"}]}],
+                                  "channelTag": "0"}}},
+            {"result": {"finalRefinement": {"finalIndex": "0",
+                                            "normalizedText": {"alternatives": [{"text": "Алло."}],
+                                                               "channelTag": "0"}}}},
+            {"result": {"audioCursors": {"finalIndex": "0"},
+                        "final": {"alternatives": [{"text": "да слушаю", "words": [{"startTimeMs": "900"}]}],
+                                  "channelTag": "1"}}},
+            {"result": {"finalRefinement": {"finalIndex": "0",
+                                            "normalizedText": {"alternatives": [{"text": "Да, слушаю."}],
+                                                               "channelTag": "1"}}}},
+        ]
+        segs = self.T.parse_segments(events)
+        self.assertEqual([s["text"] for s in segs], ["Алло.", "Да, слушаю."])
+        self.assertEqual([s["tag"] for s in segs], ["0", "1"])
+
     def test_group_turns_merges_same_speaker(self):
         segs = [{"tag": "0", "start_ms": 0, "text": "Алло,"},
                 {"tag": "0", "start_ms": 900, "text": "здравствуйте."},

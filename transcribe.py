@@ -86,7 +86,7 @@ def parse_segments(events):
     Берём события final (текст + channelTag спикера + время), затем
     подменяем текст нормализованным из finalRefinement по finalIndex.
     """
-    finals, refinements = [], {}
+    finals, refinements, counters = [], {}, {}
     for ev in events or []:
         if not isinstance(ev, dict):
             continue
@@ -101,17 +101,30 @@ def parse_segments(events):
                 start_ms = (alts[0].get("startTimeMs")
                             or (words[0].get("startTimeMs") if words else None))
             tag = fin.get("channelTag") or ev.get("channelTag")
-            finals.append({"tag": None if tag in (None, "") else str(tag),
+            tag = None if tag in (None, "") else str(tag)
+            # finalIndex — НУМЕРАЦИЯ ВНУТРИ КАНАЛА (у каждого спикера своя),
+            # берём из audioCursors финала; нет — свой счётчик по каналу
+            idx = (ev.get("audioCursors") or {}).get("finalIndex")
+            if idx is None:
+                idx = counters.get(tag, 0)
+            idx = int(idx)
+            counters[tag] = idx + 1
+            finals.append({"tag": tag, "idx": idx,
                            "start_ms": int(start_ms or 0), "text": text})
             continue
         ref = ev.get("finalRefinement") or {}
         ntext = ref.get("normalizedText") or {}
         alts = ntext.get("alternatives") or []
         if alts and (alts[0].get("text") or "").strip():
-            refinements[int(ref.get("finalIndex") or 0)] = alts[0]["text"].strip()
+            rtag = ntext.get("channelTag") or ev.get("channelTag")
+            rtag = None if rtag in (None, "") else str(rtag)
+            refinements[(rtag, int(ref.get("finalIndex") or 0))] = \
+                alts[0]["text"].strip()
     segs = []
-    for i, f in enumerate(finals):
-        text = refinements.get(i, f["text"])
+    for f in finals:
+        # нормализованный текст ищем по (канал, индекс) — глобальный индекс
+        # склеивал чужие реплики (баг первого прогона 30.11)
+        text = refinements.get((f["tag"], f["idx"]), f["text"])
         if text:
             segs.append({"tag": f["tag"], "start_ms": f["start_ms"], "text": text})
     segs.sort(key=lambda s: s["start_ms"])
