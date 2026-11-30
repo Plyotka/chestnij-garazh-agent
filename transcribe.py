@@ -425,8 +425,25 @@ def run():
         op = stt_start(data, fmt, speakers=True)
         stt_wait(op)
         events = stt_result(op)
-        log(f"--- СОБЫТИЯ STT: {len(events)}, первые 3000 символов ---")
-        print(json.dumps(events, ensure_ascii=False)[:3000])
+        log(f"--- СОБЫТИЯ STT: {len(events)} ---")
+        for i, ev in enumerate(events):
+            r = (ev.get("result") or ev) if isinstance(ev, dict) else {}
+            cur = (r.get("audioCursors") or {}).get("finalIndex")
+            if "final" in r:
+                a = (r["final"].get("alternatives") or [{}])[0]
+                log(f"  ev{i}: FINAL tag={r['final'].get('channelTag')} "
+                    f"idx={cur} start={a.get('startTimeMs')} text={str(a.get('text'))[:70]!r}")
+            elif "finalRefinement" in r:
+                fr = r["finalRefinement"]
+                nt = fr.get("normalizedText") or {}
+                a = (nt.get("alternatives") or [{}])[0]
+                log(f"  ev{i}: REFINE idx={fr.get('finalIndex')} "
+                    f"tag={nt.get('channelTag')} text={str(a.get('text'))[:70]!r}")
+            else:
+                kind = next((k for k in r if k not in
+                             ("sessionUuid", "audioCursors", "responseWallTimeMs",
+                              "channelTag")), "?")
+                log(f"  ev{i}: {kind}")
         turns = group_turns(parse_segments(events))
         text = build_note(call.get("note_type"), p.get("phone"), turns)
         log(f"--- расшифровка (реплик {len(turns)}) ---")
