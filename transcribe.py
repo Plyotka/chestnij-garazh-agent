@@ -382,9 +382,14 @@ def run():
         log(f"diag: звонок {call['id']}, сделка {call.get('entity_id')}, "
             f"{p.get('duration')}с, {p.get('phone')}")
         data = download_recording(p["link"])
-        turns, fmt, ch = transcribe_audio(data)
+        fmt = detect_audio_format(data)
+        log(f"    формат {fmt}, {len(data)//1024} КБ — отправляю в SpeechKit")
+        raw = stt_wait(stt_start(data, fmt, speakers=True))
+        log("--- СЫРОЙ ОТВЕТ STT (первые 3000 символов) ---")
+        print(json.dumps(raw, ensure_ascii=False)[:3000])
+        turns = group_turns(parse_segments(raw))
         text = build_note(call.get("note_type"), p.get("phone"), turns)
-        log(f"--- расшифровка ({fmt}, каналов {ch}, реплик {len(turns)}) ---")
+        log(f"--- расшифровка (реплик {len(turns)}) ---")
         print(text)
         log("--- diag: в amo НЕ пишем ---")
         return
