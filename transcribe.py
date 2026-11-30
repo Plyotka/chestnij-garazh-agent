@@ -65,6 +65,10 @@ STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 OUR_MARK = "SpeechKit"  # маркер наших заметок (поиск/отладка)
 
 
+class EmptyRecording(Exception):
+    """АТС отдала пустое тело: записи нет (не писалась/истекла срок)."""
+
+
 # ---------- чистые функции (тестируются без сети) ----------
 
 def detect_audio_format(data):
@@ -295,6 +299,8 @@ def download_recording(link):
         if inner:
             log(f"    proxyapi вернул JSON, скачиваю по вложенной ссылке")
             raw = _fetch(inner)
+    if len(raw) < 200:
+        raise EmptyRecording(f"АТС отдала {len(raw)} байт")
     if len(raw) > MAX_AUDIO_BYTES:
         raise RuntimeError(f"запись слишком большая ({len(raw)} байт)")
     return raw
@@ -373,16 +379,21 @@ def transcribe_audio(data):
 # ---------- amo ----------
 
 def recent_calls(now_ts):
+    # ВАЖНО: filter[created_at] на /api/v4/leads/notes сервером ИГНОРИРУЕТСЯ
+    # (проверено 30.11: страница отдаёт заметки месячной давности) — поэтому
+    # листаем от новых к старым и отсекаем окно на клиенте.
     frm = now_ts - LOOKBACK_H * 3600
     out, page = [], 1
-    while page <= 6:
+    while page <= 10:
         d = amo_get(f"/api/v4/leads/notes?limit=250&page={page}"
-                    f"&filter[created_at][from]={frm}"
                     f"&filter[note_type][]=call_in&filter[note_type][]=call_out"
-                    f"&order[created_at]=asc")
+                    f"&order[created_at]=desc")
         batch = (d.get("_embedded") or {}).get("notes") or []
-        out += [n for n in batch if n.get("entity_type") in (None, "leads")]
-        if len(batch) < 250:
+        if not batch:
+            break
+        fresh = [n for n in batch if (n.get("created_at") or 0) >= frm]
+        out += fresh
+        if len(fresh) < len(batch):  # встретили старьё — дальше только оно
             break
         page += 1
     return out
@@ -511,6 +522,16 @@ def run():
             if done_n >= MAX_CALLS_PER_RUN:
                 log(f"  лимит прогона ({MAX_CALLS_PER_RUN}) — остальное в следующий раз")
                 break
+        except EmptyRecording as e:
+            age_h = (now_ts - (call.get("created_at") or 0)) / 3600.0
+            if age_h > 12:
+                # записи нет и не появится — не долбим АТС каждый прогон
+                state[str(cid)] = now_ts
+                skipped.append({"call": cid, "reason": f"записи нет на АТС ({e})"})
+            else:
+                # свежий звонок — запись могла ещё не опубликоваться, повторим
+                errors.append({"call": cid, "error": f"запись не готова ({e})"})
+                log(f"  звонок {cid}: запись не готова ({e}), повторим")
         except Exception as e:
             errors.append({"call": cid, "error": str(e)[:250]})
             log(f"  звонок {cid}: ОШИБКА {str(e)[:200]}")

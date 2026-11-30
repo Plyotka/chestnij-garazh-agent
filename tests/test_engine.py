@@ -472,6 +472,20 @@ class TestTranscribe(unittest.TestCase):
         self.assertTrue(self.T.should_transcribe(fresh, now, mode="live",
                                                  gaps_only=False)[0])
         self.assertTrue(self.T.should_transcribe(fresh, now, mode="shadow")[0])
+    def test_recent_calls_client_side_window(self):
+        # filter[created_at] сервер игнорирует (инцидент 30.11: в прогон
+        # попали звонки месячной давности с истёкшими записями) — окно
+        # отсекаем на клиенте по убывающей ленте
+        now = 10_000_000
+        frm = now - self.T.LOOKBACK_H * 3600
+        page1 = [{"id": 1, "created_at": now - 60},
+                 {"id": 2, "created_at": now - 3600},
+                 {"id": 3, "created_at": frm - 10},      # старьё — стоп
+                 {"id": 4, "created_at": frm - 99999}]
+        with mock.patch.object(self.T, "amo_get",
+                               return_value={"_embedded": {"notes": page1}}):
+            calls = self.T.recent_calls(now)
+        self.assertEqual([c["id"] for c in calls], [1, 2])
 
 
 if __name__ == "__main__":
