@@ -1,0 +1,26 @@
+name: chg-transcribe-diag
+
+# Диагностика своей транскрибации (замена Войси): берёт один свежий звонок,
+# скачивает запись с АТС, прогоняет через SpeechKit и печатает результат.
+# В amo НИЧЕГО не пишет. Запуск — только вручную.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AMO_TOKEN: ${{ secrets.AMO_TOKEN }}
+      YC_API_KEY: ${{ secrets.YC_API_KEY }}
+      YC_FOLDER_ID: ${{ secrets.YC_FOLDER_ID }}
+      TRANSCRIBE_MODE: diag
+      LOOKBACK_H: "72"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Диагностика end-to-end (запись → SpeechKit → текст)
+        run: python3 transcribe.py

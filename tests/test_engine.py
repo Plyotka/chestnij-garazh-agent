@@ -367,5 +367,86 @@ class TestF54ClientWroteNoAnswer(unittest.TestCase):
         self.assertFalse(C.is_greeting_only([answer]))
 
 
+class TestTranscribe(unittest.TestCase):
+    """Своя транскрибация звонков (замена Войси, Yandex SpeechKit v3):
+    формат заметки = формат Войси, чтобы razbor.py не заметил подмены."""
+
+    T = _load("transcribe", "transcribe.py")
+
+    def test_detect_format(self):
+        self.assertEqual(self.T.detect_audio_format(b"RIFF\x00\x00\x00\x00WAVEfmt "), "WAV")
+        self.assertEqual(self.T.detect_audio_format(b"ID3\x04\x00" + b"\x00" * 16), "MP3")
+        self.assertEqual(self.T.detect_audio_format(b"\xff\xfb\x90\x00" + b"\x00" * 16), "MP3")
+        self.assertEqual(self.T.detect_audio_format(b"OggS\x00\x02" + b"\x00" * 16), "OGG_OPUS")
+        self.assertIsNone(self.T.detect_audio_format(b"{\"json\": 1}"))
+
+    def test_parse_segments_prefers_normalized(self):
+        res = {"response": {"chunks": [
+            {"alternatives": [{"text": "сырой текст", "words": [{"startTimeMs": "500"}]}],
+             "channelTag": "1",
+             "finalRefinement": {"normalizedText": {"alternatives": [{"text": "Сырой текст."}]}}},
+            {"alternatives": [{"text": "второй", "words": [{"startTimeMs": "100"}]}],
+             "channelTag": "0"},
+        ]}}
+        segs = self.T.parse_segments(res)
+        self.assertEqual([s["tag"] for s in segs], ["0", "1"])   # сортировка по времени
+        self.assertEqual(segs[1]["text"], "Сырой текст.")        # нормализация предпочтена
+
+    def test_group_turns_merges_same_speaker(self):
+        segs = [{"tag": "0", "start_ms": 0, "text": "Алло,"},
+                {"tag": "0", "start_ms": 900, "text": "здравствуйте."},
+                {"tag": "1", "start_ms": 2000, "text": "Добрый день."},
+                {"tag": "0", "start_ms": 3000, "text": "Нужна диагностика."}]
+        turns = self.T.group_turns(segs)
+        self.assertEqual(len(turns), 3)
+        self.assertEqual(turns[0]["text"], "Алло, здравствуйте.")
+
+    def test_build_note_voisi_format(self):
+        note = self.T.build_note("call_in", "79384511000",
+                                 [{"tag": "0", "text": "Алло."},
+                                  {"tag": "1", "text": "Здравствуйте."}])
+        self.assertIn("Расшифровка входящего звонка от 79384511000", note)
+        self.assertIn("расшифровка", note.lower())   # так razbor.py находит заметку
+        self.assertIn("— Алло.", note)
+        self.assertIn("— Здравствуйте.", note)
+        out = self.T.build_note("call_out", "7911", [{"tag": None, "text": "Перезвоните."}])
+        self.assertIn("исходящего звонка", out)
+
+    def test_covered_call_ids_pairs_nearest_previous(self):
+        calls = [{"id": 1, "created_at": 1000}, {"id": 2, "created_at": 2000}]
+        notes = [
+            {"created_at": 1300, "params": {"text": "Расшифровка звонка: …"}},
+            {"created_at": 2400, "params": {"text": "Расшифровка звонка: …"}},
+            {"created_at": 2500, "params": {"text": "просто заметка"}},
+        ]
+        self.assertEqual(self.T.covered_call_ids(calls, notes), {1, 2})
+
+    def test_covered_one_transcription_covers_one_call(self):
+        calls = [{"id": 1, "created_at": 1000}, {"id": 2, "created_at": 1100}]
+        notes = [{"created_at": 1500, "params": {"text": "Расшифровка: …"}}]
+        # покрыт только ПОСЛЕДНИЙ предыдущий звонок, второй остаётся открытым
+        self.assertEqual(self.T.covered_call_ids(calls, notes), {2})
+
+    def test_should_transcribe_gates(self):
+        now = 100000
+        call = {"id": 5, "created_at": now - 3600,
+                "params": {"duration": 60, "link": "http://x"}}
+        self.assertTrue(self.T.should_transcribe(call, now, mode="live")[0])
+        self.assertTrue(self.T.should_transcribe(call, now, mode="shadow")[0])
+        short = {"id": 6, "created_at": now - 3600,
+                 "params": {"duration": 4, "link": "http://x"}}
+        self.assertFalse(self.T.should_transcribe(short, now)[0])
+        nolink = {"id": 7, "created_at": now - 3600, "params": {"duration": 60}}
+        self.assertFalse(self.T.should_transcribe(nolink, now)[0])
+        fresh = {"id": 8, "created_at": now - 300,
+                 "params": {"duration": 60, "link": "http://x"}}
+        # live + gaps_only: свежему звонку даём окно Войси
+        self.assertFalse(self.T.should_transcribe(fresh, now, mode="live",
+                                                  gaps_only=True)[0])
+        self.assertTrue(self.T.should_transcribe(fresh, now, mode="live",
+                                                 gaps_only=False)[0])
+        self.assertTrue(self.T.should_transcribe(fresh, now, mode="shadow")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

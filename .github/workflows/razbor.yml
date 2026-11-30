@@ -50,6 +50,16 @@ jobs:
       MAX_CHATS_PER_RUN: "6"
     steps:
       - uses: actions/checkout@v4
+      - name: Транскрибация звонков (SpeechKit — своя замена Войси)
+        # До разбора: свежие расшифровки попадают в разбор тем же прогоном.
+        # Режим — переменная репозитория TRANSCRIBE_MODE (shadow|live),
+        # diag запускается отдельным workflow transcribe-diag.yml.
+        env:
+          YC_API_KEY: ${{ secrets.YC_API_KEY }}
+          YC_FOLDER_ID: ${{ secrets.YC_FOLDER_ID }}
+          TRANSCRIBE_MODE: ${{ vars.TRANSCRIBE_MODE || 'shadow' }}
+          FILL_GAPS_ONLY: ${{ vars.FILL_GAPS_ONLY || 'true' }}
+        run: python3 transcribe.py | tee transcribe.out
       - name: Разбор звонков (ШАГ 0 + пропущенные + расшифровки Войси)
         run: python3 razbor.py | tee razbor.out
       - name: "Чат-контур Авито (после диалога Бадри — интерес → CRM + шаблон клиенту)"
@@ -67,6 +77,6 @@ jobs:
         run: |
           git config user.email "agent@chg.local"
           git config user.name "chg-agent"
-          git add avitolog/state.json
-          git diff --cached --quiet || git commit -m "avitolog: state $(date -u +%Y-%m-%dT%H:%M)"
+          git add avitolog/state.json transcribe_state.json 2>/dev/null || git add avitolog/state.json
+          git diff --cached --quiet || git commit -m "agent: state $(date -u +%Y-%m-%dT%H:%M)"
           git push
