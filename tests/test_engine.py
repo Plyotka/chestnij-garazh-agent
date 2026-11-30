@@ -381,17 +381,17 @@ class TestTranscribe(unittest.TestCase):
         self.assertIsNone(self.T.detect_audio_format(b"{\"json\": 1}"))
 
     def test_parse_segments_prefers_normalized(self):
-        events = [
-            {"final": {"alternatives": [{"text": "сырой текст",
-                                         "words": [{"startTimeMs": "500"}]}],
-                        "channelTag": "1"}},
-            {"finalRefinement": {"finalIndex": "0",
-                                 "normalizedText": {"alternatives": [{"text": "Сырой текст."}],
-                                                    "channelTag": "1"}}},
-            {"final": {"alternatives": [{"text": "второй",
-                                         "words": [{"startTimeMs": "100"}]}],
-                        "channelTag": "0"}},
-            {"statusCode": {"codeType": "WORKING"}},   # служебные — мимо
+        events = [   # REST оборачивает каждое событие в {"result": …}
+            {"result": {"final": {"alternatives": [{"text": "сырой текст",
+                                                    "words": [{"startTimeMs": "500"}]}],
+                                 "channelTag": "1"}}},
+            {"result": {"finalRefinement": {"finalIndex": "0",
+                                            "normalizedText": {"alternatives": [{"text": "Сырой текст."}],
+                                                               "channelTag": "1"}}}},
+            {"result": {"final": {"alternatives": [{"text": "второй",
+                                                    "words": [{"startTimeMs": "100"}]}],
+                                 "channelTag": "0"}}},
+            {"result": {"statusCode": {"codeType": "WORKING"}}},   # служебные — мимо
         ]
         segs = self.T.parse_segments(events)
         self.assertEqual([s["tag"] for s in segs], ["0", "1"])   # сортировка по времени

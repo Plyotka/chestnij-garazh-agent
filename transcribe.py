@@ -90,6 +90,7 @@ def parse_segments(events):
     for ev in events or []:
         if not isinstance(ev, dict):
             continue
+        ev = ev.get("result") or ev  # REST кладёт событие в {"result": …}
         fin = ev.get("final")
         if fin:
             alts = fin.get("alternatives") or []
