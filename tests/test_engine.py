@@ -381,14 +381,19 @@ class TestTranscribe(unittest.TestCase):
         self.assertIsNone(self.T.detect_audio_format(b"{\"json\": 1}"))
 
     def test_parse_segments_prefers_normalized(self):
-        res = {"response": {"chunks": [
-            {"alternatives": [{"text": "сырой текст", "words": [{"startTimeMs": "500"}]}],
-             "channelTag": "1",
-             "finalRefinement": {"normalizedText": {"alternatives": [{"text": "Сырой текст."}]}}},
-            {"alternatives": [{"text": "второй", "words": [{"startTimeMs": "100"}]}],
-             "channelTag": "0"},
-        ]}}
-        segs = self.T.parse_segments(res)
+        events = [
+            {"final": {"alternatives": [{"text": "сырой текст",
+                                         "words": [{"startTimeMs": "500"}]}],
+                        "channelTag": "1"}},
+            {"finalRefinement": {"finalIndex": "0",
+                                 "normalizedText": {"alternatives": [{"text": "Сырой текст."}],
+                                                    "channelTag": "1"}}},
+            {"final": {"alternatives": [{"text": "второй",
+                                         "words": [{"startTimeMs": "100"}]}],
+                        "channelTag": "0"}},
+            {"statusCode": {"codeType": "WORKING"}},   # служебные — мимо
+        ]
+        segs = self.T.parse_segments(events)
         self.assertEqual([s["tag"] for s in segs], ["0", "1"])   # сортировка по времени
         self.assertEqual(segs[1]["text"], "Сырой текст.")        # нормализация предпочтена
 

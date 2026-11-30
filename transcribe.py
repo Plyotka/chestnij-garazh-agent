@@ -54,7 +54,9 @@ LOOKBACK_H = int(os.environ.get("LOOKBACK_H", "26"))
 MAX_CALLS_PER_RUN = int(os.environ.get("MAX_CALLS_PER_RUN", "10"))
 GAP_MIN_AGE_MIN = int(os.environ.get("GAP_MIN_AGE_MIN", "20"))
 
-STT_URL = "https://stt.api.cloud.yandex.net/stt/v3/recognizeFileAsync"
+STT_BASE = "https://stt.api.cloud.yandex.net"
+STT_URL = STT_BASE + "/stt/v3/recognizeFileAsync"
+STT_RESULTS_URL = STT_BASE + "/stt/v3/getRecognition"
 OP_URL = "https://operation.api.cloud.yandex.net/operations/"
 POLL_SEC, POLL_TIMEOUT = 5, 300
 MAX_AUDIO_BYTES = 30 * 1024 * 1024
@@ -78,31 +80,39 @@ def detect_audio_format(data):
     return None
 
 
-def parse_segments(result):
-    """Результат v3 → сегменты [{tag, start_ms, text}].
+def parse_segments(events):
+    """События v3 (getRecognition) → сегменты [{tag, start_ms, text}].
 
-    text: предпочитаем нормализованный finalRefinement, иначе сырой
-    alternatives[0].text. tag: channelTag спикера (может отсутствовать).
+    Берём события final (текст + channelTag спикера + время), затем
+    подменяем текст нормализованным из finalRefinement по finalIndex.
     """
-    segs = []
-    chunks = ((result or {}).get("response") or {}).get("chunks") or []
-    for ch in chunks:
-        alts = ch.get("alternatives") or []
-        text, start_ms = "", None
-        if alts:
-            text = (alts[0].get("text") or "").strip()
-            words = alts[0].get("words") or []
-            if words:
-                start_ms = words[0].get("startTimeMs") or words[0].get("startTime")
-        ref = ((ch.get("finalRefinement") or {}).get("normalizedText") or {})
-        ralts = ref.get("alternatives") or []
-        if ralts and (ralts[0].get("text") or "").strip():
-            text = ralts[0]["text"].strip()
-        if not text:
+    finals, refinements = [], {}
+    for ev in events or []:
+        if not isinstance(ev, dict):
             continue
-        tag = ch.get("channelTag")
-        segs.append({"tag": None if tag is None else str(tag),
-                     "start_ms": int(start_ms or 0), "text": text})
+        fin = ev.get("final")
+        if fin:
+            alts = fin.get("alternatives") or []
+            text, start_ms = "", None
+            if alts:
+                text = (alts[0].get("text") or "").strip()
+                words = alts[0].get("words") or []
+                start_ms = (alts[0].get("startTimeMs")
+                            or (words[0].get("startTimeMs") if words else None))
+            tag = fin.get("channelTag") or ev.get("channelTag")
+            finals.append({"tag": None if tag in (None, "") else str(tag),
+                           "start_ms": int(start_ms or 0), "text": text})
+            continue
+        ref = ev.get("finalRefinement") or {}
+        ntext = ref.get("normalizedText") or {}
+        alts = ntext.get("alternatives") or []
+        if alts and (alts[0].get("text") or "").strip():
+            refinements[int(ref.get("finalIndex") or 0)] = alts[0]["text"].strip()
+    segs = []
+    for i, f in enumerate(finals):
+        text = refinements.get(i, f["text"])
+        if text:
+            segs.append({"tag": f["tag"], "start_ms": f["start_ms"], "text": text})
     segs.sort(key=lambda s: s["start_ms"])
     return segs
 
@@ -166,9 +176,10 @@ def should_transcribe(call, now_ts, mode=MODE, gaps_only=FILL_GAPS_ONLY):
 
 # ---------- сеть ----------
 
-def yc_http(method, url, body=None, timeout=60, tries=3):
+def yc_http(method, url, body=None, timeout=60, tries=3, raw=False):
     """HTTP к SpeechKit/Operations с авторизацией Api-Key (razbor.http
-    умеет только Bearer)."""
+    умеет только Bearer). raw=True — вернуть тело строкой (getRecognition
+    отдаёт поток JSON-событий, а не один объект)."""
     data = json.dumps(body).encode("utf-8") if body is not None else None
     last_err = None
     for i in range(tries):
@@ -177,8 +188,10 @@ def yc_http(method, url, body=None, timeout=60, tries=3):
         req.add_header("Authorization", f"Api-Key {YC_API_KEY}")
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                raw = r.read().decode("utf-8")
-                return json.loads(raw) if raw else {}
+                raw_text = r.read().decode("utf-8")
+                if raw:
+                    return raw_text
+                return json.loads(raw_text) if raw_text else {}
         except urllib.error.HTTPError as e:
             detail = ""
             try:
@@ -231,6 +244,27 @@ def stt_wait(op_id):
                 raise RuntimeError(f"STT ошибка: {str(d['error'])[:250]}")
             return d
     raise TimeoutError(f"STT операция {op_id} не завершилась за {POLL_TIMEOUT}с")
+
+
+def stt_result(op_id):
+    """События распознавания: getRecognition отдаёт поток JSON-объектов
+    (по событию на строку/кусок). Терпимо парсим оба варианта."""
+    raw_text = yc_http("GET", f"{STT_RESULTS_URL}?operationId={op_id}",
+                       timeout=60, raw=True)
+    try:
+        d = json.loads(raw_text)
+        return d if isinstance(d, list) else [d]
+    except ValueError:
+        events = []
+        for line in raw_text.splitlines():
+            line = line.strip().rstrip(",")
+            if not line or line in "[]":
+                continue
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                pass
+        return events
 
 
 def download_recording(link):
@@ -312,11 +346,14 @@ def transcribe_audio(data):
         if parts:
             segs = []
             for tag, mono in enumerate(parts):
-                res = stt_wait(stt_start(mono, "WAV", speakers=False))
-                segs += [{**s, "tag": str(tag)} for s in parse_segments(res)]
+                op = stt_start(mono, "WAV", speakers=False)
+                stt_wait(op)
+                segs += [{**s, "tag": str(tag)}
+                         for s in parse_segments(stt_result(op))]
             return group_turns(segs), fmt, 2
-    res = stt_wait(stt_start(data, fmt, speakers=True))
-    return group_turns(parse_segments(res)), fmt, 1
+    op = stt_start(data, fmt, speakers=True)
+    stt_wait(op)
+    return group_turns(parse_segments(stt_result(op))), fmt, 1
 
 
 # ---------- amo ----------
@@ -384,10 +421,12 @@ def run():
         data = download_recording(p["link"])
         fmt = detect_audio_format(data)
         log(f"    формат {fmt}, {len(data)//1024} КБ — отправляю в SpeechKit")
-        raw = stt_wait(stt_start(data, fmt, speakers=True))
-        log("--- СЫРОЙ ОТВЕТ STT (первые 3000 символов) ---")
-        print(json.dumps(raw, ensure_ascii=False)[:3000])
-        turns = group_turns(parse_segments(raw))
+        op = stt_start(data, fmt, speakers=True)
+        stt_wait(op)
+        events = stt_result(op)
+        log(f"--- СОБЫТИЯ STT: {len(events)}, первые 3000 символов ---")
+        print(json.dumps(events, ensure_ascii=False)[:3000])
+        turns = group_turns(parse_segments(events))
         text = build_note(call.get("note_type"), p.get("phone"), turns)
         log(f"--- расшифровка (реплик {len(turns)}) ---")
         print(text)
