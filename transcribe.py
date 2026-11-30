@@ -233,7 +233,7 @@ def stt_start(content, container, speakers):
             "model": STT_MODEL,
             "audioFormat": {"containerAudio": {"containerAudioType": container}},
             "textNormalization": {"textNormalization": "TEXT_NORMALIZATION_ENABLED",
-                                  "profanityFilter": False, "literatureText": False},
+                                  "profanityFilter": False, "literatureText": True},
             "languageRestriction": {"restrictionType": "WHITELIST",
                                     "languageCode": ["ru-RU"]},
             "audioProcessingType": "FULL_DATA",
