@@ -342,5 +342,30 @@ class TestF51AutoGreeting(unittest.TestCase):
         self.assertLessEqual(C.GREET_FRESH_H, 48)
 
 
+class TestF54ClientWroteNoAnswer(unittest.TestCase):
+    """F54 (владелец 30.11, кейс Алексей Игнатенко): клиент написал в чат,
+    а исходящих от сервиса ещё нет → клиенту НИЧЕГО не шлём (никаких
+    приветствий-переспросов), но заявку НЕ теряем: она идёт по общему
+    пайплайну и попадает в ветку greeting_only — «Тёплые» + задача Бадри
+    ответить по существу. До F54 такие заявки пропускались («клиент написал —
+    приветствие не шлём» + continue) и висели в Неразобранном без задачи."""
+
+    def test_empty_outs_is_greeting_only(self):
+        # нет ни одного исходящего → содержательного ответа нет по определению
+        self.assertTrue(C.is_greeting_only([]))
+
+    def test_greeting_only_outs_still_covered(self):
+        # F50 не сломан: одно приветствие от сервиса — тоже «только приветствие»
+        bot = {"direction": "out", "content": {"text":
+               "Здравствуйте!🙂 Напишите, что нужно — и я передам мастеру, "
+               "он ответит вам здесь."}}
+        self.assertTrue(C.is_greeting_only([bot]))
+
+    def test_substantive_answer_not_greeting_only(self):
+        answer = {"direction": "out", "content": {"text":
+                  "Замена ГРМ на Рапид — 12 000, записываю на субботу."}}
+        self.assertFalse(C.is_greeting_only([answer]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -289,6 +289,13 @@ def msg_text(m):
     return ((m.get("content") or {}).get("text") or f"[{m.get('type') or 'файл'}]").strip()
 
 
+def is_greeting_only(outs):
+    # F50: сервис ответил только приветствием → содержательного ответа нет.
+    # F54 (владелец 30.11): ответа нет вообще (outs пуст) — то же самое:
+    # заявка принимается в «Тёплые» с задачей Бадри, клиенту авто-сообщений нет.
+    return (not outs) or all(GREETING_RE.match(msg_text(m) or "") for m in outs)
+
+
 def classify(transcript, client_name, item_title):
     user = (f"Объявление: «{item_title}»\nКлиент: {client_name}\n\nПЕРЕПИСКА:\n"
             + transcript[:6000])
@@ -1533,28 +1540,34 @@ def run():
                 # описал запрос, а бот переспросил «что нужно»). Приветствие —
                 # только для диалога, открытого без единого сообщения; свежесть
                 # тогда считаем по дате заявки в лотке.
+                # F54 (владелец 30.11): раз клиент написал — заявку НЕ теряем:
+                # клиенту молчим (никаких авто-сообщений), но заявку принимаем
+                # по общему пайплайну — is_greeting_only(outs=[]) → «Тёплые»
+                # + задача Бадри ответить по существу.
                 has_in = any(m.get("direction") == "in" for m in msgs)
-                item_ts = item.get("created_at") or 0
-                fresh = item_ts and (int(now.timestamp()) - item_ts) <= GREET_FRESH_H * 3600
                 if has_in:
-                    skipped.append({"uid": uid, "reason": "клиент написал — приветствие не шлём (F53)"})
-                elif fresh and not DRY_RUN and not eff_no_send:
-                    try:
-                        http("POST", f"https://api.avito.ru/messenger/v1/accounts/"
-                                     f"{AVITO_UID}/chats/{cid}/messages", token=tok,
-                             body={"message": {"text": T_GREETING}, "type": "text"})
-                        log(f"  {cname}: отправлено авто-приветствие (F51)")
-                        acted.append({"client": cname, "greeting": True})
-                        skipped.append({"uid": uid, "reason": "приветствие отправлено — разбор следующим прогоном"})
-                    except Exception as e:
-                        log(f"  {cname}: приветствие не ушло ({e})")
-                        skipped.append({"uid": uid, "reason": f"приветствие не ушло ({e})"})
+                    log(f"  {cname}: клиент написал, ответа сервиса нет — "
+                        f"принимаем без авто-сообщений (F54)")
                 else:
-                    why = (f"приветствие отложено ({'DRY_RUN' if DRY_RUN else 'вне окна отправки'})"
-                           if fresh else "Бадри ещё не отвечал — агент молчит")
-                    skipped.append({"uid": uid, "reason": why})
-                    log(f"  {cname}: {why}")
-                continue
+                    item_ts = item.get("created_at") or 0
+                    fresh = item_ts and (int(now.timestamp()) - item_ts) <= GREET_FRESH_H * 3600
+                    if fresh and not DRY_RUN and not eff_no_send:
+                        try:
+                            http("POST", f"https://api.avito.ru/messenger/v1/accounts/"
+                                         f"{AVITO_UID}/chats/{cid}/messages", token=tok,
+                                 body={"message": {"text": T_GREETING}, "type": "text"})
+                            log(f"  {cname}: отправлено авто-приветствие (F51)")
+                            acted.append({"client": cname, "greeting": True})
+                            skipped.append({"uid": uid, "reason": "приветствие отправлено — разбор следующим прогоном"})
+                        except Exception as e:
+                            log(f"  {cname}: приветствие не ушло ({e})")
+                            skipped.append({"uid": uid, "reason": f"приветствие не ушло ({e})"})
+                    else:
+                        why = (f"приветствие отложено ({'DRY_RUN' if DRY_RUN else 'вне окна отправки'})"
+                               if fresh else "Бадри ещё не отвечал — агент молчит")
+                        skipped.append({"uid": uid, "reason": why})
+                        log(f"  {cname}: {why}")
+                    continue
 
             # F38 (кейс Василий 14.11): клиент написал из ВТОРОГО чата — без
             # этой проверки появится вторая сделка на того же человека.
@@ -1713,9 +1726,9 @@ def run():
             if not phone:
                 # F18: LLM иногда теряет номер — детерминированный скан чата
                 phone = scan_phone(msgs)
-            # сервис ответил только приветствием → интерес не «разобран»
-            greeting_only = bool(outs) and all(
-                GREETING_RE.match(msg_text(m) or "") for m in outs)
+            # сервис ответил только приветствием или не ответил вообще (F54) →
+            # интерес не «разобран»: первичный ответ по существу за Бадри
+            greeting_only = is_greeting_only(outs)
 
             if DRY_RUN:
                 log(f"  DRY_RUN {cname}: interest={interest}, next={r.get('next_step')}, phone={phone or '—'}")
@@ -1752,8 +1765,12 @@ def run():
                 # редуктор ушли в «Тёплые» и висели без содержательной задачи)
                 patch["status_id"] = ST_TEPLY
                 patch["responsible_user_id"] = BADRI
-                note += ("\nСервис ответил только приветствием — первичный ответ "
-                         "по существу за Бадри.")
+                if outs:
+                    note += ("\nСервис ответил только приветствием — первичный ответ "
+                             "по существу за Бадри.")
+                else:
+                    note += ("\nКлиент написал, сервис ещё не ответил (F54) — клиенту "
+                             "авто-сообщений нет, первичный ответ по существу за Бадри.")
                 tasks.append(("Kimi для Бадри: ответить по существу в чате Авито — "
                               f"клиент {cname} спросил: {request or '—'}. Далее: "
                               "ответ по сути → уточнить время приезда → «Приедет»; "
