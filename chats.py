@@ -95,13 +95,10 @@ T_GREETING = ("Здравствуйте!🙂 Это «Честный Гараж�
               "что нужно (диагностика, ремонт двигателя, ходовая, замена "
               "масла, ГРМ, сцепление, шиномонтаж) — и я передам мастеру, "
               "он ответит вам здесь.")
-# F52 (кейс Алексей Игнатенко/Каризма 29.11): первая реплика клиента уже
-# содержит конкретный запрос — переспрашивать «что нужно» нельзя, шлём
-# подтверждение приёма. Якорь «передал мастеру» покрыт GREETING_RE.
-T_GREETING_ACK = ("Здравствуйте!🙂 Это «Честный Гараж» — автосервис. Принял "
-                  "ваш запрос — уже передал мастеру, он ответит вам здесь.")
-# первая реплика длиннее этого — запрос считаем сформулированным
-GREET_SUBSTANTIVE_LEN = 25
+# F53 (владелец 30.11): приветствие — ТОЛЬКО для диалога, открытого без
+# единого сообщения клиента. Клиент что-то написал → никакого авто-
+# приветствия (кейс Алексей Игнатенко 29.11: клиент описал запрос, а бот
+# переспросил «что нужно»). Отправка — в ветке «not outs» ниже.
 # приветствуем только свежие чаты: старый хвост лотка (деплой, сбои) не
 # рассылает приветствия задним числом
 GREET_FRESH_H = 26
@@ -1530,23 +1527,23 @@ def run():
                 # мгновенное авто-приветствие. Шлём один раз: после отправки
                 # в чате появляется out → следующий прогон принимает заявку
                 # веткой «только приветствие» (F50): «Тёплые» + задача Бадри
-                # ответить по существу. Свежесть по первому входящему — старый
-                # хвост лотка не приветствуем.
-                first_in_ts = min(((m.get("created") or 0) for m in msgs
-                                   if m.get("direction") == "in"), default=0)
-                fresh = first_in_ts and (int(now.timestamp()) - first_in_ts) <= GREET_FRESH_H * 3600
-                # F52: первая реплика уже с запросом → подтверждение приёма,
-                # а не переспрашивание «что нужно»
-                first_in = min((m for m in msgs if m.get("direction") == "in"),
-                               key=lambda m: m.get("created") or 0, default=None)
-                substantive = len((msg_text(first_in) or "").strip()) >= GREET_SUBSTANTIVE_LEN if first_in else False
-                greet_text = T_GREETING_ACK if substantive else T_GREETING
-                if fresh and not DRY_RUN and not eff_no_send:
+                # ответить по существу.
+                # F53 (владелец 30.11): клиент ЧТО-ТО написал → приветствие
+                # НЕ шлём вообще (кейс Алексей Игнатенко: клиент подробно
+                # описал запрос, а бот переспросил «что нужно»). Приветствие —
+                # только для диалога, открытого без единого сообщения; свежесть
+                # тогда считаем по дате заявки в лотке.
+                has_in = any(m.get("direction") == "in" for m in msgs)
+                item_ts = item.get("created_at") or 0
+                fresh = item_ts and (int(now.timestamp()) - item_ts) <= GREET_FRESH_H * 3600
+                if has_in:
+                    skipped.append({"uid": uid, "reason": "клиент написал — приветствие не шлём (F53)"})
+                elif fresh and not DRY_RUN and not eff_no_send:
                     try:
                         http("POST", f"https://api.avito.ru/messenger/v1/accounts/"
                                      f"{AVITO_UID}/chats/{cid}/messages", token=tok,
-                             body={"message": {"text": greet_text}, "type": "text"})
-                        log(f"  {cname}: отправлено авто-приветствие (F51{', приём запроса F52' if substantive else ''})")
+                             body={"message": {"text": T_GREETING}, "type": "text"})
+                        log(f"  {cname}: отправлено авто-приветствие (F51)")
                         acted.append({"client": cname, "greeting": True})
                         skipped.append({"uid": uid, "reason": "приветствие отправлено — разбор следующим прогоном"})
                     except Exception as e:
