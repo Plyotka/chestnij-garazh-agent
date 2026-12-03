@@ -537,6 +537,27 @@ def find_open_lead_by_phone(phone):
     return None
 
 
+def close_unsorted_as_dup(uid, phone, dup, why):
+    """Заявку лотка API отклонить не даёт (405 — платформенная ловушка): принимаем
+    пустым телом и СРАЗУ закрываем «Дубль». Иначе заявка вечно висит в
+    «Неразобранном» и перерабатывается каждым прогоном (кейс 03.12: два
+    пропущенных +79384454426 копились в лотке сутки — владелец видел «дубли»)."""
+    try:
+        acc = amo("POST", f"/api/v4/leads/unsorted/{uid}/accept", {})
+        dup_lid = ((acc.get("_embedded") or {}).get("leads") or [{}])[0].get("id")
+        if dup_lid:
+            amo("PATCH", "/api/v4/leads", [{"id": dup_lid,
+                 "name": f"Дубль — пропущенный {phone}",
+                 "status_id": ST_CLOSED, "loss_reason_id": LOSS_DUBL}])
+            amo("POST", f"/api/v4/leads/{dup_lid}/notes", [{"note_type": "common", "params": {
+                "text": f"Дубль: по номеру {phone} уже есть сделка {dup} ({why}). "
+                        f"Принято из лотка и закрыто автоматически — иначе заявка "
+                        f"не удаляется (API 405)."}}])
+            log(f"  лоток: заявка {str(uid)[:8]}… принята и закрыта как дубль")
+    except Exception as e2:
+        log(f"  лоток: не удалось перенести дубль в закрытые ({e2})")
+
+
 def process_unsorted(now):
     """Лоток «Неразобранное» (входящие интеграций): пропущенные звонки телефонии и
     диалоги MAX принимаем в воронку с маршрутизацией (Бадри + задача + маркер).
@@ -570,6 +591,8 @@ def process_unsorted(now):
                                         f"уже в «Приехал», клиент на сервисе в прямом контакте; задача "
                                         f"перезвона НЕ поставлена (F49)."}}])
                         log(f"  лоток: пропущенный {phone} — сделка {dup} в «Приехал», перезвон не нужен (F49)")
+                        if not DRY_RUN:
+                            close_unsorted_as_dup(uid, phone, dup, "сделка в «Приехал»")
                         handled += 1
                         continue
                     # F41: если с этим номером УЖЕ был содержательный разговор
@@ -593,6 +616,8 @@ def process_unsorted(now):
                                         f"разговор с номером уже состоялся за сутки (≥30 сек), задача "
                                         f"перезвона НЕ поставлена (F41)."}}])
                         log(f"  лоток: пропущенный {phone} — контакт уже был, перезвон не нужен (F41)")
+                        if not DRY_RUN:
+                            close_unsorted_as_dup(uid, phone, dup, "разговор уже состоялся")
                         handled += 1
                         continue
                     # повторный звонок с того же номера — дубль не плодим.
@@ -680,23 +705,9 @@ def process_unsorted(now):
                                         BADRI, due)
                             log(f"  лоток: пропущенный {phone} — открытая сделка {dup}, {note_due}")
                         # F21 (кейс 11.11): заявку в лотке API отклонить не даёт
-                        # (405 — платформенная ловушка) и она висела мусором.
-                        # Принимаем пустым телом и СРАЗУ закрываем «Дубль» —
-                        # лоток чист, дубль-сделка в закрытых с причиной.
-                        try:
-                            acc = amo("POST", f"/api/v4/leads/unsorted/{uid}/accept", {})
-                            dup_lid = ((acc.get("_embedded") or {}).get("leads") or [{}])[0].get("id")
-                            if dup_lid:
-                                amo("PATCH", "/api/v4/leads", [{"id": dup_lid,
-                                     "name": f"Дубль — пропущенный {phone}",
-                                     "status_id": ST_CLOSED, "loss_reason_id": LOSS_DUBL}])
-                                amo("POST", f"/api/v4/leads/{dup_lid}/notes", [{"note_type": "common", "params": {
-                                    "text": f"Дубль: по номеру {phone} уже есть открытая сделка {dup} "
-                                            f"(задача перезвона там). Принято из лотка и закрыто "
-                                            f"автоматически — иначе заявка не удаляется (API 405)."}}])
-                                log(f"  лоток: заявка {str(uid)[:8]}… принята и закрыта как дубль")
-                        except Exception as e2:
-                            log(f"  лоток: не удалось перенести дубль в закрытые ({e2})")
+                        # (405) — принимаем и закрываем «Дубль», лоток чист.
+                        close_unsorted_as_dup(uid, phone, dup,
+                                              "задача перезвона на основной сделке")
                     else:
                         log(f"  DRY_RUN лоток: пропущенный {phone} — дубль, wait={wait}")
                     handled += 1

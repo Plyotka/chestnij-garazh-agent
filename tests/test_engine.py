@@ -276,7 +276,10 @@ class TestF47SweepGhosts(unittest.TestCase):
 class TestF49NoCallbackWhenArrived(unittest.TestCase):
     """F49 (кейсы #38040311/#38021961 29.11): пропущенный от номера, чья сделка
     уже в «Приехал», — задача перезвона НЕ ставится (клиент на сервисе, в
-    прямом контакте), только заметка. Иначе «он звонил, а оно опять появилось»."""
+    прямом контакте), только заметка. Иначе «он звонил, а оно опять появилось».
+    Заявка лотка при этом выносится (accept + закрытие «Дубль»), иначе висит
+    в «Неразобранном» вечно (кейс 03.12: два пропущенных +79384454426 копились
+    в лотке сутки — владелец видел «дубли»)."""
 
     def test_priedet_lead_no_task(self):
         from datetime import datetime
@@ -293,7 +296,41 @@ class TestF49NoCallbackWhenArrived(unittest.TestCase):
         urls = [c[0][1] for c in amo_mock.call_args_list]
         self.assertIn("/api/v4/leads/555/notes", urls)          # заметка есть
         self.assertNotIn("/api/v4/tasks", urls)                 # задачи НЕТ
-        self.assertFalse(any(c[0][0] == "PATCH" for c in amo_mock.call_args_list))
+        self.assertIn("/api/v4/leads/unsorted/u1/accept", urls)  # заявка вынесена
+        patches = [c for c in amo_mock.call_args_list if c[0][0] == "PATCH"]
+        self.assertTrue(any("/api/v4/leads" == c[0][1] for c in patches))  # дубль закрыт
+
+
+class TestF52TrayDeclinedWhenTalked(unittest.TestCase):
+    """F41+F21 (кейс 03.12): пропущенный от номера с состоявшимся разговором
+    (≥30 сек за сутки) — перезвон не нужен, и заявка лотка НЕ должна оставаться
+    в «Неразобранном»: accept + закрытие «Дубль», иначе копится мусор."""
+
+    def test_talked_lead_tray_item_removed(self):
+        from datetime import datetime
+        now_ts = datetime.now().timestamp()
+        unsorted_resp = {"_embedded": {"unsorted": [
+            {"source_name": "Пропущенный звонок", "uid": "u9",
+             "metadata": {"from": "79991112233"}}]}}
+        notes_resp = {"_embedded": {"notes": [
+            {"note_type": "call_in", "created_at": now_ts - 3600,
+             "params": {"duration": 45}}]}}
+        def fake_get(url):
+            if "/notes" in url:
+                return notes_resp
+            return unsorted_resp
+        with mock.patch.object(R, "amo_get", side_effect=fake_get), \
+             mock.patch.object(R, "find_open_lead_by_phone", return_value=777), \
+             mock.patch.object(R, "http", return_value={"status_id": R.ST_TEPLY}), \
+             mock.patch.object(R, "amo") as amo_mock, \
+             mock.patch.object(R, "DRY_RUN", False):
+            handled = R.process_unsorted(datetime.now())
+        self.assertEqual(handled, 1)
+        urls = [c[0][1] for c in amo_mock.call_args_list]
+        self.assertNotIn("/api/v4/tasks", urls)                  # задачи НЕТ
+        self.assertIn("/api/v4/leads/unsorted/u9/accept", urls)  # заявка вынесена
+        patches = [c for c in amo_mock.call_args_list if c[0][0] == "PATCH"]
+        self.assertTrue(any("/api/v4/leads" == c[0][1] for c in patches))
 
 
 class TestF50BotGreeting(unittest.TestCase):
