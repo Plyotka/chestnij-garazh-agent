@@ -565,6 +565,39 @@ class TestPriceAnswer(unittest.TestCase):
         self.assertFalse(C.price_answered("Здравствуйте, подъезжайте"))
         self.assertTrue(C.price_answered("Будет 5 000 руб работа"))
 
+    def test_synonym_action(self):
+        # «поменять» = замена, «почистить» = промывка (F55, синонимы действий)
+        e = C.match_price_service("сколько стоит поменять все пружины?")
+        self.assertEqual(e["service"], "Замена пружин подвески")
+        e2 = C.match_price_service("почистить форсунки — сколько будет?")
+        self.assertEqual(e2["service"], "Промывка форсунок")
+
+    def test_single_stem_needs_action(self):
+        # один корень без действия — не матчим: «АКПП сколько стоит» неясно что
+        self.assertIsNone(C.match_price_service("а акпп сколько стоит"))
+        e = C.match_price_service("замена акпп сколько стоит")
+        self.assertEqual(e["service"], "Замена АКПП")
+
+    def test_exclude_marker(self):
+        # «пыльник шруса» — другая работа, не вилка ШРУСа
+        self.assertIsNone(C.match_price_service(
+            "сколько стоит заменить пыльник наружного шруса"))
+        # шиномонтаж не путаем с тормозными дисками
+        self.assertIsNone(C.match_price_service(
+            "снять с дисков лето поставить зимнюю резину, сколько"))
+
+    def test_alias_typo_and_moyka(self):
+        e = C.match_price_service("замена сален блоков передних рычагов сколько")
+        self.assertEqual(e["service"], "Перепрессовка сайлентблока рычага")
+        e2 = C.match_price_service("сколько по цене помыть радиаторы")
+        self.assertEqual(e2["service"], "Мойка радиатора")
+
+    def test_no_cross_service_capture(self):
+        # «замена сцепления … двигатель 2л» — это сцепление, не двигатель
+        e = C.match_price_service(
+            "замена сцепления на хонда црв4 двигатель 2л сколько стоит")
+        self.assertEqual(e["service"], "Замена сцепления")
+
 
 if __name__ == "__main__":
     unittest.main()

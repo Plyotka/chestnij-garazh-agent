@@ -212,35 +212,106 @@ except Exception:
 
 _PRICE_GENERIC = {"замена", "ремонт", "авто", "автомобиля", "диагностика",
                   "обслуживание", "установка", "снятие", "промывка", "чистка"}
+_PRICE_ABBREV = ("грм", "мкпп", "акпп", "шрус", "гбц", "тнвд", "кпп", "двс",
+                 "гур", "abs")
+_WORD_RE = re.compile(r"[a-zа-яё]{3,}")
+# падежные окончания: срезаем один раз, чтобы «ручек/ручки», «масла/масло»,
+# «тормозных/тормозные» сводились к одному корню
+_ENDINGS = ("иями", "ями", "ами", "ией", "ого", "его", "ых", "их", "ые",
+            "ое", "ая", "яя", "ов", "ев", "ей", "ам", "ям", "ах", "ях",
+            "ию", "ия", "ие", "ий", "ый", "ой", "ом", "ем", "ок", "ек",
+            "а", "я", "ы", "и", "о", "е", "у", "ю", "ь")
 
 
-def _svc_stems(name):
+def _norm_word(w):
+    for e in _ENDINGS:
+        if w.endswith(e) and len(w) - len(e) >= 4:
+            return w[:-len(e)]
+    return w
+
+
+def _svc_stems(name, keep_generic=False):
     out = []
-    for w in re.findall(r"[a-zа-яё]{4,}", (name or "").lower()):
-        if w in _PRICE_GENERIC:
+    for w in _WORD_RE.findall((name or "").lower()):
+        if not keep_generic and w in _PRICE_GENERIC:
             continue
-        out.append(w[:6])
+        if w in _PRICE_ABBREV:
+            out.append(w)
+        elif len(w) >= 4:
+            out.append(_norm_word(w))
     return out
+
+
+_ACTION_SYN = {
+    "замена": ("замен", "поменя", "сменить", "постав", "установ"),
+    "ремонт": ("ремонт", "отремонт", "почин", "перебор", "перебра"),
+    "диагностика": ("диагност", "провер", "посмотр", "проскан"),
+    "промывка": ("промыв", "промыть", "почист", "чистк"),
+    "чистка": ("чистк", "почист", "промыв"),
+    "мойка": ("мойк", "помы"),
+    "заправка": ("заправ",),
+    "регулировка": ("регулиров", "отрегулир"),
+    "установка": ("установ", "постав", "смонтир"),
+    "обслуживание": ("обслуж",),
+    "снятие": ("снят",),
+    "перепрессовка": ("перепресс",),
+    "ревизия": ("ревиз",),
+    "прокачка": ("прокач",),
+}
+
+
+def _action_in(first, raw):
+    """Действие услуги названо в тексте (с учётом синонимов:
+    «поменять» = замена, «почистить» = промывка и т.п.)."""
+    if not first:
+        return False
+    for pref in _ACTION_SYN.get(first, (first,)):
+        if pref in raw:
+            return True
+    return first in raw
 
 
 def match_price_service(text):
     """Услуга из прайса по тексту клиента/заявки. Консервативно: ВСЕ значимые
-    корни названия услуги должны встретиться в тексте, иначе None (лучше
-    задача человеку, чем неверная цена клиенту)."""
-    t = (text or "").lower()
-    if not t:
+    корни названия услуги (или её алиаса из поля aliases) должны встретиться
+    в тексте, иначе None (лучше задача человеку, чем неверная цена клиенту).
+    Вариант из одного корня срабатывает, только если клиент назвал и действие
+    (замена/ремонт/диагностика, с учётом синонимов). Поле exclude блокирует
+    матч, если в тексте есть маркер другой работы («пыльник» при ШРУСе).
+    При равной длине корней выигрывает услуга, чьё действие клиент назвал."""
+    raw = (text or "").lower()
+    words = _WORD_RE.findall(raw)
+    if not words:
         return None
-    best, best_len = None, 0
+    tnorm = " ".join(w if w in _PRICE_ABBREV else _norm_word(w) for w in words)
+    best, best_score = None, 0
     for e in PRICE_LIST:
         if not e.get("answer_from"):
             continue
-        stems = _svc_stems(e.get("service"))
-        if not stems:
+        if any(x in raw for x in (e.get("exclude") or [])):
             continue
-        if all(s in t for s in stems):
-            total = sum(len(s) for s in stems)
-            if total > best_len:
-                best, best_len = e, total
+        first = ((e.get("service") or "").split() or [""])[0].lower()
+        variants = [(e.get("service"), False)]
+        variants += [(a, True) for a in (e.get("aliases") or [])]
+        for v, is_alias in variants:
+            if is_alias:
+                awords = _WORD_RE.findall(v.lower())
+                a_action = next((w for w in awords if w in _PRICE_GENERIC), None)
+                stems = _svc_stems(v)
+                need_action = a_action if len(stems) == 1 else None
+            else:
+                stems = _svc_stems(v)
+                need_action = first if len(stems) == 1 else None
+            if not stems:
+                continue
+            if need_action and not _action_in(need_action, raw):
+                continue
+            if all(s in tnorm for s in stems):
+                score = sum(len(s) for s in stems)
+                if _action_in(first, raw):
+                    score += 3
+                if score > best_score:
+                    best, best_score = e, score
     return best
 
 
