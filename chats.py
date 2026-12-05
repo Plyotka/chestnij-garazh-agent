@@ -196,6 +196,69 @@ def price_answered(text):
     # ответ по существу = есть сумма (трёхзначное+ число) в ответе сервиса
     return bool(re.search(r"\d[\d\s]{2,}\s*(руб|₽|т\.?р|тыс|тысяч)?", text or "")
                 and re.search(r"\d{3,}", text or ""))
+
+
+# F55 (решение владельца 05.12): на вопрос о цене движок отвечает САМ —
+# вилкой из price_list.json (утверждённый прайс 11.11 + фактические цены из
+# переписок) и приглашением на бесплатную диагностику («приезжайте, глянем —
+# скажем точно»). Услуга не распознана → как раньше, задача человеку.
+_PRICE_LIST_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "price_list.json")
+try:
+    with open(_PRICE_LIST_PATH, encoding="utf-8") as _pf:
+        PRICE_LIST = json.load(_pf)
+except Exception:
+    PRICE_LIST = []
+
+_PRICE_GENERIC = {"замена", "ремонт", "авто", "автомобиля", "диагностика",
+                  "обслуживание", "установка", "снятие", "промывка", "чистка"}
+
+
+def _svc_stems(name):
+    out = []
+    for w in re.findall(r"[a-zа-яё]{4,}", (name or "").lower()):
+        if w in _PRICE_GENERIC:
+            continue
+        out.append(w[:6])
+    return out
+
+
+def match_price_service(text):
+    """Услуга из прайса по тексту клиента/заявки. Консервативно: ВСЕ значимые
+    корни названия услуги должны встретиться в тексте, иначе None (лучше
+    задача человеку, чем неверная цена клиенту)."""
+    t = (text or "").lower()
+    if not t:
+        return None
+    best, best_len = None, 0
+    for e in PRICE_LIST:
+        if not e.get("answer_from"):
+            continue
+        stems = _svc_stems(e.get("service"))
+        if not stems:
+            continue
+        if all(s in t for s in stems):
+            total = sum(len(s) for s in stems)
+            if total > best_len:
+                best, best_len = e, total
+    return best
+
+
+def price_template(entry):
+    """Шаблон ответа с вилкой + бесплатная диагностика (формулировка
+    владельца 05.12)."""
+    lo, hi = entry.get("answer_from"), entry.get("answer_to")
+    if not lo:
+        return None
+    def fmt(v):
+        return f"{v:,}".replace(",", " ")
+    price = fmt(lo) if not hi or hi == lo else f"{fmt(lo)}–{fmt(hi)}"
+    svc = (entry.get("service") or "Работа").strip()
+    return (f"Здравствуйте! {svc}: ориентир {price} ₽ (работа; запчасти "
+            f"считаем отдельно под вашу машину). Точную сумму назовём после "
+            f"бесплатной диагностики — приезжайте, посмотрим и зафиксируем "
+            f"цену до начала работ. Когда удобно подъехать? "
+            f"Работаем пн–сб с 9:00 до 19:00.")
 FUP_SILENCE_FIRST = 20   # ч тишины после нашего ответа → первый дожим
 FUP_GAP = 20             # минимум ч между любыми отправками клиенту
 LOSS_PROPALA = 24393498  # Пропала потребность
@@ -692,6 +755,7 @@ def followup_engine(tok):
     wanted = {ST_FIRST, ST_TEPLY, ST_PRIEDET}
     lead_rows_all = [l for l in embedded(leads, "leads") if l.get("status_id") in wanted]
     done = {"confirm": 0, "actual": 0, "soft": 0, "newdate": 0, "bye": 0,
+            "price": 0,
             "closed": 0, "dup": 0, "refusal": 0,
             "sam_naberet": 0, "human": 0, "manual": 0, "skip": 0}
 
@@ -1232,6 +1296,29 @@ def followup_engine(tok):
                 if norm_phone(last_client) or (len(last_client) <= 20
                         and PHONE_SCAN_RE.search(last_client)):
                     continue
+                # F55 (владелец 05.12): вопрос о цене — отвечаем сами вилкой
+                # из прайса + бесплатная диагностика. Не распознали услугу —
+                # проваливаемся в обычную задачу человеку ниже.
+                if (PRICE_ASK_RE.search(last_client)
+                        and not any("Отправлено клиенту (price" in
+                                    ((n.get("params") or {}).get("text") or "")
+                                    for n in notes)):
+                    _our_last = next((msg_text(m) for m in msgs
+                                      if m.get("direction") == "out"), "")
+                    if not price_answered(_our_last):
+                        _pe = match_price_service(
+                            f"{last_client} {l.get('name') or ''}")
+                        _tpl = price_template(_pe) if _pe else None
+                        if _tpl and send(lid, cid, _tpl, "price"):
+                            add_task(lid,
+                                     f"Kimi для Константина: клиенту автоматом названа "
+                                     f"вилка ({_pe['service']}: {_pe.get('answer_from')}–"
+                                     f"{_pe.get('answer_to')} ₽) — продолжить диалог: "
+                                     "уточнить авто/детали, довести до записи. "
+                                     f"Вопрос был: «{last_client[:80]}»",
+                                     nowts + 3 * 3600, KONSTANTIN)
+                            done["price"] = done.get("price", 0) + 1
+                            continue
                 if not any("по существу" in (t.get("text") or "").lower()
                            or "ответить в чате" in (t.get("text") or "").lower()
                            for t in tasks):
@@ -1817,11 +1904,35 @@ def run():
                     tpl = T_PHONE
                 elif r.get("next_step") == "when":
                     tpl = T_WHEN
+                # F55 (владелец 05.12): последняя реплика клиента — вопрос о
+                # цене, сервис на него не ответил → отвечаем вилкой из прайса
+                # (приоритет над T_WHEN/T_PHONE: сначала цена, потом запись).
+                _price55 = False
+                _clm = next((msg_text(m) for m in msgs
+                             if m.get("direction") == "in"), "")
+                _olm = next((msg_text(m) for m in msgs
+                             if m.get("direction") == "out"), "")
+                if (_clm and PRICE_ASK_RE.search(_clm)
+                        and not price_answered(_olm)):
+                    _pe = match_price_service(
+                        f"{request or ''} {_clm} {lead_name}")
+                    _ptpl = price_template(_pe) if _pe else None
+                    if _ptpl:
+                        tpl = _ptpl
+                        _price55 = True
+                        note += (f"\nF55: клиент ждёт цену — отвечаем вилкой прайса "
+                                 f"({_pe['service']}: {_pe.get('answer_from')}–"
+                                 f"{_pe.get('answer_to')} ₽) + бесплатная диагностика.")
+                        tasks = [("Kimi для Константина: клиенту автоматом названа вилка "
+                                  f"({_pe['service']}: {_pe.get('answer_from')}–"
+                                  f"{_pe.get('answer_to')} ₽) — продолжить: уточнить "
+                                  "авто/детали → время приезда → телефон.",
+                                  KONSTANTIN, tomorrow_10_msk())]
                 # страховка (кейсы Евгений/Даниил 06.11): если последняя реплика
                 # клиента — вопрос о цене/стоимости, а сервис на него не ответил —
                 # шаблон про телефон/время не отправляем (нелогично). Оставляем
                 # диалог человеку: контрольной задачей будет ответ по существу.
-                if tpl:
+                if tpl and not _price55:
                     client_last_msg = next((msg_text(m) for m in msgs
                                             if m.get("direction") == "in"), "")
                     our_last_msg = next((msg_text(m) for m in msgs

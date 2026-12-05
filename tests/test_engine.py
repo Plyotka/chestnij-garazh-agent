@@ -525,5 +525,46 @@ class TestTranscribe(unittest.TestCase):
         self.assertEqual([c["id"] for c in calls], [1, 2])
 
 
+class TestPriceAnswer(unittest.TestCase):
+    """F55: авто-ответ на вопрос о цене вилкой из price_list.json."""
+
+    def test_match_basic(self):
+        e = C.match_price_service("сколько стоит замена масла в двигателе?")
+        self.assertIsNotNone(e)
+        self.assertEqual(e["service"], "Замена масла в двигателе")
+
+    def test_match_akpp(self):
+        e = C.match_price_service("Замена масла в АКПП — почём? коробка передач")
+        self.assertIsNotNone(e)
+        self.assertEqual(e["service"], "Замена масла в коробке передач")
+
+    def test_no_match_returns_none(self):
+        # услуги нет в прайсе — None, уходит задача человеку
+        self.assertIsNone(C.match_price_service("сколько стоит тюнинг мотора"))
+        self.assertIsNone(C.match_price_service(""))
+
+    def test_conservative_all_stems(self):
+        # «масло» без «двигателя» и «коробки» — не угадываем услугу
+        e = C.match_price_service("цена на масло")
+        self.assertTrue(e is None or e["service"] not in
+                        ("Замена масла в двигателе",))
+
+    def test_template_format(self):
+        e = {"service": "Замена масла в двигателе",
+             "answer_from": 1000, "answer_to": 1000}
+        t = C.price_template(e)
+        self.assertIn("1 000 ₽", t)
+        self.assertIn("бесплатной диагностики", t)
+        e2 = {"service": "Ремонт МКПП", "answer_from": 5000, "answer_to": 18000}
+        t2 = C.price_template(e2)
+        self.assertIn("5 000–18 000 ₽", t2)
+        self.assertIsNone(C.price_template({"service": "X"}))
+
+    def test_price_question_not_answered_flow(self):
+        # клиент спросил цену, сервис молчит → price_answered False
+        self.assertFalse(C.price_answered("Здравствуйте, подъезжайте"))
+        self.assertTrue(C.price_answered("Будет 5 000 руб работа"))
+
+
 if __name__ == "__main__":
     unittest.main()
