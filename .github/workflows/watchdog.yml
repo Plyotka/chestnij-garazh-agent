@@ -19,6 +19,7 @@ jobs:
       - name: Если прогонов не было >40 минут — дёрнуть razbor
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           LAST=$(gh run list --workflow razbor.yml --limit 1 --json createdAt --jq '.[0].createdAt' || echo "")
           if [ -z "$LAST" ]; then gh workflow run razbor.yml; echo "no runs at all — dispatched"; exit 0; fi
