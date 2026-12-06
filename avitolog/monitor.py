@@ -124,8 +124,10 @@ def main():
     stats = avito(f"/stats/v1/accounts/{ACCOUNT}/items", method="POST", token=token,
                   body={"dateFrom": y, "dateTo": y,
                         "fields": ["uniqContacts"], "periodGrouping": "day"})
-    ids = sorted({it["itemId"] for it in stats.get("result", {}).get("items", [])
-                  if it.get("itemId")} | set(prev_items.keys()) | set(state.get("all_ids") or []))
+    ids = sorted({int(i) for i in (
+        {it["itemId"] for it in stats.get("result", {}).get("items", [])
+         if it.get("itemId")} | set(prev_items.keys())
+        | set(state.get("all_ids") or [])) if str(i).isdigit()})
     # заодно стата вчера: контакты и просмотры
     y_contacts = sum(p.get("uniqContacts", 0)
                      for it in stats.get("result", {}).get("items", [])
