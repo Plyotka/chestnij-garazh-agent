@@ -17,12 +17,12 @@
    "finish": "2026-12-30T18:07:33"
   },
   "3823119534": {
-   "status": "active",
-   "finish": "2027-01-06T05:34:50"
+   "status": "err500",
+   "finish": null
   },
   "4111014367": {
-   "status": "active",
-   "finish": "2026-12-30T18:08:21"
+   "status": "err500",
+   "finish": null
   },
   "4590654796": {
    "status": "active",
@@ -33,136 +33,136 @@
    "finish": "2027-01-01T05:48:25"
   },
   "7438868104": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:24"
+   "status": "err500",
+   "finish": null
   },
   "7630081786": {
-   "status": "active",
-   "finish": "2026-12-30T18:07:46"
+   "status": "err500",
+   "finish": null
   },
   "7630192966": {
-   "status": "active",
-   "finish": "2027-01-06T05:34:09"
+   "status": "err500",
+   "finish": null
   },
   "7662029571": {
-   "status": "old",
-   "finish": "2027-01-06T07:55:21"
+   "status": "err500",
+   "finish": null
   },
   "7662099381": {
-   "status": "active",
-   "finish": "2026-12-25T15:06:39"
+   "status": "err500",
+   "finish": null
   },
   "7662703074": {
-   "status": "old",
-   "finish": "2027-01-06T07:55:21"
+   "status": "err500",
+   "finish": null
   },
   "7694532689": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:23"
+   "status": "err500",
+   "finish": null
   },
   "7758415159": {
-   "status": "active",
-   "finish": "2026-12-10T23:01:19"
+   "status": "err500",
+   "finish": null
   },
   "7758487725": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:21"
+   "status": "err500",
+   "finish": null
   },
   "7758522672": {
-   "status": "active",
-   "finish": "2026-12-10T23:01:16"
+   "status": "err500",
+   "finish": null
   },
   "7822531390": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:22"
+   "status": "err500",
+   "finish": null
   },
   "7918493476": {
-   "status": "active",
-   "finish": "2027-01-03T13:08:04"
+   "status": "err500",
+   "finish": null
   },
   "7918815300": {
-   "status": "active",
-   "finish": "2027-01-06T05:35:18"
+   "status": "err500",
+   "finish": null
   },
   "7950155328": {
-   "status": "active",
-   "finish": "2027-01-06T05:32:35"
+   "status": "err500",
+   "finish": null
   },
   "7950316580": {
-   "status": "old",
-   "finish": "2027-01-06T05:36:05"
+   "status": "err500",
+   "finish": null
   },
   "7950405491": {
-   "status": "blocked",
-   "finish": "2026-12-05T09:40:39"
+   "status": "err500",
+   "finish": null
   },
   "7950528568": {
-   "status": "old",
-   "finish": "2027-01-06T08:05:23"
+   "status": "err500",
+   "finish": null
   },
   "7950535263": {
-   "status": "old",
-   "finish": "2027-01-06T07:55:18"
+   "status": "err500",
+   "finish": null
   },
   "7982207464": {
-   "status": "active",
-   "finish": "2027-01-06T05:36:16"
+   "status": "err500",
+   "finish": null
   },
   "7982781114": {
-   "status": "old",
-   "finish": "2027-01-06T07:55:23"
+   "status": "err500",
+   "finish": null
   },
   "8014077903": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:22"
+   "status": "err500",
+   "finish": null
   },
   "8014731630": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:22"
+   "status": "err500",
+   "finish": null
   },
   "8109921275": {
-   "status": "old",
-   "finish": "2027-01-06T07:55:23"
+   "status": "err500",
+   "finish": null
   },
   "8110621440": {
-   "status": "old",
-   "finish": "2027-01-06T07:55:18"
+   "status": "err500",
+   "finish": null
   },
   "8174365090": {
-   "status": "old",
-   "finish": "2027-01-06T05:36:24"
+   "status": "err500",
+   "finish": null
   },
   "8174669184": {
-   "status": "removed",
-   "finish": "2026-09-04T17:01:47"
+   "status": "err500",
+   "finish": null
   },
   "8206017198": {
-   "status": "active",
-   "finish": "2027-01-03T13:06:35"
+   "status": "err500",
+   "finish": null
   },
   "8206118380": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:18"
+   "status": "err500",
+   "finish": null
   },
   "8206126070": {
-   "status": "old",
-   "finish": "2027-01-06T07:55:22"
+   "status": "err500",
+   "finish": null
   },
   "8206161505": {
-   "status": "removed",
-   "finish": "2026-10-30T19:03:46"
+   "status": "err500",
+   "finish": null
   },
   "8231869079": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:24"
+   "status": "err500",
+   "finish": null
   },
   "8238238468": {
    "status": "active",
    "finish": "2027-01-06T07:55:21"
   },
   "8270085195": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:18"
+   "status": "err500",
+   "finish": null
   },
   "8270186454": {
    "status": "old",
@@ -177,8 +177,8 @@
    "finish": "2027-01-03T13:08:27"
   },
   "8276723580": {
-   "status": "removed",
-   "finish": "2026-10-22T19:19:14"
+   "status": "err500",
+   "finish": null
   },
   "8283504148": {
    "status": "removed",
@@ -201,8 +201,8 @@
    "finish": "2026-10-30T19:04:12"
   },
   "8315920928": {
-   "status": "old",
-   "finish": "2027-01-06T07:55:22"
+   "status": "err500",
+   "finish": null
   },
   "8316491082": {
    "status": "old",
@@ -221,8 +221,8 @@
    "finish": "2027-01-06T07:55:21"
   },
   "8341157913": {
-   "status": "removed",
-   "finish": "2026-10-15T14:47:10"
+   "status": "err500",
+   "finish": null
   },
   "8346038119": {
    "status": "active",
@@ -233,12 +233,12 @@
    "finish": "2027-01-06T07:55:21"
   },
   "8356262848": {
-   "status": "removed",
-   "finish": "2026-11-02T08:21:09"
+   "status": "err500",
+   "finish": null
   },
   "8360274224": {
-   "status": "active",
-   "finish": "2027-01-07T06:23:01"
+   "status": "err500",
+   "finish": null
   },
   "8362049214": {
    "status": "old",
@@ -495,11 +495,6 @@
    "views": 0
   },
   {
-   "date": "2026-12-06",
-   "contacts": 11,
-   "views": 0
-  },
-  {
    "date": "2026-12-07",
    "contacts": 20,
    "views": 0
@@ -607,6 +602,11 @@
   {
    "date": "2026-12-07",
    "contacts": 20,
+   "views": 0
+  },
+  {
+   "date": "2026-12-08",
+   "contacts": 15,
    "views": 0
   },
   {
@@ -695,7 +695,7 @@
    "views": 0
   }
  ],
- "saved_at": "2026-12-09T17:34:23.911390+03:00",
+ "saved_at": "2026-12-09T18:05:42.583468+03:00",
  "last_package": {
   "date": "2026-11-06T03:15",
   "deleted": 33,
