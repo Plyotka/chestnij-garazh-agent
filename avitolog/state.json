@@ -225,12 +225,12 @@
    "finish": "2026-10-15T14:47:10"
   },
   "8346038119": {
-   "status": "active",
-   "finish": "2027-01-03T13:08:46"
+   "status": "err500",
+   "finish": null
   },
   "8346693217": {
-   "status": "active",
-   "finish": "2027-01-06T07:55:21"
+   "status": "err500",
+   "finish": null
   },
   "8356262848": {
    "status": "removed",
@@ -510,11 +510,6 @@
    "views": 0
   },
   {
-   "date": "2026-12-06",
-   "contacts": 11,
-   "views": 0
-  },
-  {
    "date": "2026-12-07",
    "contacts": 20,
    "views": 0
@@ -622,6 +617,11 @@
   {
    "date": "2026-12-07",
    "contacts": 20,
+   "views": 0
+  },
+  {
+   "date": "2026-12-08",
+   "contacts": 15,
    "views": 0
   },
   {
@@ -695,7 +695,7 @@
    "views": 0
   }
  ],
- "saved_at": "2026-12-09T16:06:33.813704+03:00",
+ "saved_at": "2026-12-09T16:35:05.189111+03:00",
  "last_package": {
   "date": "2026-11-06T03:15",
   "deleted": 33,
