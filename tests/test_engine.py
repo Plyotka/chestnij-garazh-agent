@@ -404,6 +404,30 @@ class TestF54ClientWroteNoAnswer(unittest.TestCase):
         self.assertFalse(C.is_greeting_only([answer]))
 
 
+class TestF57PhoneViewGreeting(unittest.TestCase):
+    """F57 (владелец 10.12): системное «Пользователь посмотрел номер из
+    объявления» — НЕ сообщение клиента. Диалог считается пустым: движок шлёт
+    авто-приветствие и принимает заявку в «Тёплые», а не закрывает в 143."""
+
+    SYS_MSG = {"direction": "in", "type": "system", "content": {"text":
+               "[Системное сообщение] 📞 Пользователь посмотрел номер из "
+               "объявления.\n\nЕсли вы еще не получали звонок, можете отправить "
+               "первое сообщение и приблизить сделку."}}
+
+    def test_system_phone_view_is_not_client_text(self):
+        self.assertFalse(C.client_wrote([self.SYS_MSG]))
+
+    def test_phone_view_without_type_still_filtered(self):
+        m = {"direction": "in", "type": "text",
+             "content": {"text": "Пользователь посмотрел номер из объявления"}}
+        self.assertFalse(C.client_wrote([m]))
+
+    def test_real_client_message_after_phone_view_detected(self):
+        real = {"direction": "in", "type": "text",
+                "content": {"text": "Сколько стоит диагностика?"}}
+        self.assertTrue(C.client_wrote([self.SYS_MSG, real]))
+
+
 class TestTranscribe(unittest.TestCase):
     """Своя транскрибация звонков (замена Войси, Yandex SpeechKit v3):
     формат заметки = формат Войси, чтобы razbor.py не заметил подмены."""

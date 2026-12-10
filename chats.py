@@ -438,6 +438,22 @@ def is_greeting_only(outs):
     return (not outs) or all(GREETING_RE.match(msg_text(m) or "") for m in outs)
 
 
+def client_wrote(msgs):
+    # F57 (владелец 10.12): системное уведомление Авито «Пользователь посмотрел
+    # номер из объявления» приходит как direction=in, type=system, но клиент
+    # НИЧЕГО не написал. Считаем его пустым диалогом → шлём авто-приветствие
+    # (F51) и принимаем в «Тёплые», а не закрываем в 143 и не блокируем F54.
+    for m in msgs:
+        if m.get("direction") != "in":
+            continue
+        if m.get("type") == "system":
+            continue
+        if "посмотрел номер" in msg_text(m).lower():
+            continue
+        return True
+    return False
+
+
 def classify(transcript, client_name, item_title):
     user = (f"Объявление: «{item_title}»\nКлиент: {client_name}\n\nПЕРЕПИСКА:\n"
             + transcript[:6000])
@@ -1714,7 +1730,7 @@ def run():
                 # клиенту молчим (никаких авто-сообщений), но заявку принимаем
                 # по общему пайплайну — is_greeting_only(outs=[]) → «Тёплые»
                 # + задача Бадри ответить по существу.
-                has_in = any(m.get("direction") == "in" for m in msgs)
+                has_in = client_wrote(msgs)  # F57: просмотр номера ≠ клиент написал
                 if has_in:
                     log(f"  {cname}: клиент написал, ответа сервиса нет — "
                         f"принимаем без авто-сообщений (F54)")
@@ -1841,7 +1857,10 @@ def run():
             # messenger/v3 отдаёт сообщения ОТ НОВЫХ К СТАРЫМ — для транскрипта
             # разворачиваем в хронологию (кейс Юлиана 07.11)
             for m in reversed(msgs):
-                who = "КЛИЕНТ" if m.get("direction") == "in" else "СЕРВИС"
+                if m.get("type") == "system":
+                    who = "СИСТЕМА"
+                else:
+                    who = "КЛИЕНТ" if m.get("direction") == "in" else "СЕРВИС"
                 t = msg_text(m)
                 if t:
                     parts.append(f"{who}: {t}")
@@ -1853,6 +1872,13 @@ def run():
             item_title = (((chat.get("context") or {}).get("value") or {}).get("title")) or "услуга сервиса"
             r = classify(transcript, cname, item_title)
             interest = bool(r.get("interest"))
+            if not interest and not client_wrote(msgs):
+                # F57 (владелец 10.12): только просмотр номера без слов клиента —
+                # тёплый лид, а не отказ. Даже если приветствие отложено (вечер /
+                # чат старше 26 ч), принимаем в «Тёплые» с задачей Бадри.
+                interest = True
+                r["summary"] = "Клиент посмотрел номер в объявлении, диалог ещё не начат"
+                r["reason"] = ""
             # детерминированная страховка (кейс Данил 06.11): финал — отказ
             # сервиса + вежливое «понял» клиента → интереса нет вне зависимости
             # от того, что решил LLM по первому вопросу
