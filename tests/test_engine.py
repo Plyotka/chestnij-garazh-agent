@@ -156,6 +156,21 @@ class TestResultCloseRe(unittest.TestCase):
             self.assertFalse(R.RESULT_CLOSE_RE.search(c.lower()), c)
 
 
+class TestF58ThinkingRe(unittest.TestCase):
+    """F58 (кейс #38465647, 09.12): «пока думаем» — отложенный возврат через
+    4 дня, а не через 12 часов (старое «думает» форму «думаем» не ловило)."""
+
+    def test_thinking_forms_matched(self):
+        for c in ["пока думаем", "думает", "подумаю", "подумаем",
+                  "обдумаем и решим", "сам наберёт", "перезвоню сам"]:
+            self.assertTrue(R.THINKING_RE.search(c), c)
+
+    def test_decided_not_matched(self):
+        for c in ["приедет завтра в 15:00", "записан на субботу",
+                  "не актуально", "уже сделал у других"]:
+            self.assertFalse(R.THINKING_RE.search(c), c)
+
+
 class TestPhoneNorm(unittest.TestCase):
     def test_11_digits(self):
         self.assertEqual(C.norm_phone("89827745555"), "+79827745555")

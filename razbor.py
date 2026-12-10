@@ -58,6 +58,12 @@ RESULT_CLOSE_RE = re.compile(
     r"закрыть|не актуал|передумал|у других|сделал у других|"
     r"не дозвон|не дозвонил|не отвечает|не отвечал|сбросил|занят|"
     r"не берет|не берёт|не беру[тт]", re.IGNORECASE)
+# F24/F58 (кейс #38465647, 09.12): результат «пока думаем» не попадал под
+# «думает» и получал возврат через 12 ч вместо 4 дней.
+THINKING_RE = re.compile(
+    r"подум|подума|дума(ет|ем|ют|ешь)|обдума|"
+    r"сам (набер|позвон)|перезвоню сам|решим позже",
+    re.IGNORECASE)
 
 
 def result_text_of(task):
@@ -1160,7 +1166,7 @@ def process_closed_task_loops(now, skip_ids=None):
                     text = f"Kimi для {whom}: {text}"
                 # F24: «сказал подумать/думает/сам наберёт» — возврат через 4 дня,
                 # а не через 12 ч (кейс +79518229971: клиент думает, а мы долбим).
-                if re.search(r"подум|думает|сам (набер|позвон)|перезвоню сам", result_txt, re.IGNORECASE):
+                if THINKING_RE.search(result_txt):
                     due = int(now.timestamp()) + 4 * 86400
                 else:
                     due_h = d.get("due_hours") if isinstance(d.get("due_hours"), (int, float)) else 12
