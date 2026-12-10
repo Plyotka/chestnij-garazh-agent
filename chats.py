@@ -193,9 +193,16 @@ PRICE_ASK_RE = re.compile(
     r"сколько стоит|сколько будет|во сколько|стоимост|цена|цену|цене|почём|"
     r"почем|дешевле|дорого|прайс|за сколько|на сколько", re.IGNORECASE)
 def price_answered(text):
-    # ответ по существу = есть сумма (трёхзначное+ число) в ответе сервиса
-    return bool(re.search(r"\d[\d\s]{2,}\s*(руб|₽|т\.?р|тыс|тысяч)?", text or "")
-                and re.search(r"\d{3,}", text or ""))
+    # ответ по существу = в ответе сервиса есть сумма: 3000 / 3 000 / 500 ₽ /
+    # 3 т / 3 тыс / 1500 руб. Кейс Денис 09.12: Бадри ответил «3 т» — старый
+    # вариант с \d{3,} не видел такую сумму и движок дублировал цену вилкой.
+    t = text or ""
+    return bool(
+        re.search(r"\d{3,}", t)
+        or re.search(r"\d{1,3}\s*тыс", t)
+        or re.search(r"\d{1,3}\s*т\.\s*р", t)
+        or re.search(r"\d{1,3}\s*т(?![а-яё])", t)
+        or re.search(r"\d{2,5}\s*(₽|руб)", t))
 
 
 # F55 (решение владельца 05.12): на вопрос о цене движок отвечает САМ —
@@ -1375,9 +1382,13 @@ def followup_engine(tok):
                         and not any("Отправлено клиенту (price" in
                                     ((n.get("params") or {}).get("text") or "")
                                     for n in notes)):
-                    _our_last = next((msg_text(m) for m in msgs
-                                      if m.get("direction") == "out"), "")
-                    if not price_answered(_our_last):
+                    # F56 (кейс Денис 09.12): цена могла быть названа любым
+                    # нашим сообщением в чате (Бадри отвечает из amoCRM) —
+                    # проверяем ВСЕ наши реплики, а не только последнюю:
+                    # «Спасибо вам за обращение» последним и суммы не содержит.
+                    _ours = [msg_text(m) for m in msgs
+                             if m.get("direction") == "out"]
+                    if not any(price_answered(t) for t in _ours):
                         _pe = match_price_service(
                             f"{last_client} {l.get('name') or ''}")
                         _tpl = price_template(_pe) if _pe else None
@@ -1982,10 +1993,13 @@ def run():
                 _price55 = False
                 _clm = next((msg_text(m) for m in msgs
                              if m.get("direction") == "in"), "")
-                _olm = next((msg_text(m) for m in msgs
-                             if m.get("direction") == "out"), "")
+                # F56 (кейс Денис 09.12): смотрим ВСЕ наши реплики — цена могла
+                # быть названа человеком из amoCRM («3 т»), а последней репликой
+                # быть вежливое «Спасибо за обращение» без суммы.
+                _olms = [msg_text(m) for m in msgs
+                         if m.get("direction") == "out"]
                 if (_clm and PRICE_ASK_RE.search(_clm)
-                        and not price_answered(_olm)):
+                        and not any(price_answered(t) for t in _olms)):
                     _pe = match_price_service(
                         f"{request or ''} {_clm} {lead_name}")
                     _ptpl = price_template(_pe) if _pe else None

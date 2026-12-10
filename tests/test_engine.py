@@ -565,6 +565,20 @@ class TestPriceAnswer(unittest.TestCase):
         self.assertFalse(C.price_answered("Здравствуйте, подъезжайте"))
         self.assertTrue(C.price_answered("Будет 5 000 руб работа"))
 
+    def test_price_answered_short_forms(self):
+        # F56 (кейс Денис 09.12): Бадри ответил «3 т» — короткая сумма
+        # должна считаться ответом по существу, иначе движок дублирует цену
+        self.assertTrue(C.price_answered(
+            "Замена подшипника полуоси 1 сторона стоить 3 т"))
+        self.assertTrue(C.price_answered("3 тыс работа"))
+        self.assertTrue(C.price_answered("от 2500 ₽"))
+        self.assertTrue(C.price_answered("1500 руб"))
+        self.assertTrue(C.price_answered("3000"))
+        # не суммы: номера, дни, количества
+        self.assertFalse(C.price_answered("Спасибо вам за обращение"))
+        self.assertFalse(C.price_answered("за 3 дня сделаем"))
+        self.assertFalse(C.price_answered("1 сторона, привезу 2 штуки"))
+
     def test_synonym_action(self):
         # «поменять» = замена, «почистить» = промывка (F55, синонимы действий)
         e = C.match_price_service("сколько стоит поменять все пружины?")
