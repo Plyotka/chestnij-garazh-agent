@@ -577,6 +577,18 @@ class TestPriceAnswer(unittest.TestCase):
         self.assertIsNotNone(e)
         self.assertEqual(e["service"], "Замена масла в коробке передач")
 
+    def test_heater_radiator_not_cooling_radiator(self):
+        # контроль F55 (11.12): «промывка радиатора печки» — отопитель салона
+        # (4–5 т), а не мойка радиатора охлаждения ДВС (2–4 т)
+        for q in ["Промывка радиатора печки",
+                  "сколько стоит промывка печки гранта"]:
+            e = C.match_price_service(q)
+            self.assertIsNotNone(e, q)
+            self.assertEqual(e["service"], "Промывка радиатора печки", q)
+            self.assertEqual((e["answer_from"], e["answer_to"]), (4000, 5000))
+        cool = C.match_price_service("помыть радиатор охлаждения")
+        self.assertEqual(cool["service"], "Мойка радиатора")
+
     def test_no_match_returns_none(self):
         # услуги нет в прайсе — None, уходит задача человеку
         self.assertIsNone(C.match_price_service("сколько стоит тюнинг мотора"))
