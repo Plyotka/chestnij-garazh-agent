@@ -470,11 +470,6 @@
  ],
  "contacts_hist": [
   {
-   "date": "2026-12-09",
-   "contacts": 9,
-   "views": 0
-  },
-  {
    "date": "2026-12-10",
    "contacts": 19,
    "views": 0
@@ -693,9 +688,14 @@
    "date": "2026-12-12",
    "contacts": 6,
    "views": 0
+  },
+  {
+   "date": "2026-12-12",
+   "contacts": 6,
+   "views": 0
   }
  ],
- "saved_at": "2026-12-13T09:07:08.993448+03:00",
+ "saved_at": "2026-12-13T09:34:46.779792+03:00",
  "last_package": {
   "date": "2026-11-06T03:15",
   "deleted": 33,
