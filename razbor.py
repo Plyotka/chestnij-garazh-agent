@@ -57,7 +57,14 @@ RESULT_CLOSE_RE = re.compile(
     r"не наш профиль|не делаем|не занимаемся|не бер[её]м в работу|"
     r"закрыть|не актуал|передумал|у других|сделал у других|"
     r"не дозвон|не дозвонил|не отвечает|не отвечал|сбросил|занят|"
-    r"не берет|не берёт|не беру[тт]", re.IGNORECASE)
+    r"не берет|не берёт|не беру[тт]|не на связи|недоступен|не доступен",
+    re.IGNORECASE)
+# F59 (жалоба владельца 15.12 «я закрываю — оно возвращается»): «уехал/в отъезде/
+# не в сити» — это не живой дожим, а отложенный возврат. Детерминированно:
+# одна задача через 5 дней, без LLM и без 12-часовых повторов.
+GONE_RE = re.compile(
+    r"не в сити|уехал|уехала|в отъезде|в другом городе|из другого города|"
+    r"приедет в отпуск|вернется|вернётся", re.IGNORECASE)
 # F24/F58 (кейс #38465647, 09.12): результат «пока думаем» не попадал под
 # «думает» и получал возврат через 12 ч вместо 4 дней.
 THINKING_RE = re.compile(
@@ -732,14 +739,31 @@ def process_unsorted(now):
 def accept_max(uid, meta, now):
     """Диалог MAX из лотка (интеграция amojo): принять в воронку, Бадри, задача, маркер.
     Телефона в метаданных MAX обычно нет — контакт без номера."""
+    client = ((meta.get("client") or {}).get("name") or meta.get("from") or "").strip()
     if DRY_RUN:
-        log(f"  DRY_RUN: unsorted MAX {str(uid)[:8]}… {(meta.get('client') or {}).get('name')}")
+        log(f"  DRY_RUN: unsorted MAX {str(uid)[:8]}… {client}")
         return 1
+    # Webhook MAX-бота создаёт сделку «MAX — <имя>» сразу по событию bot_started.
+    # Если она уже есть и открыта — лоток amojo принимаем как дубль, без второй задачи.
+    try:
+        since = int((now - timedelta(days=7)).timestamp())
+        recent = (amo("GET", f"/api/v4/leads?filter[updated_at_from]={since}&limit=50", None)
+                  .get("_embedded", {}).get("leads", []))
+        want_name = f"MAX — {client}" if client else "MAX — клиент"
+        for r in recent:
+            if r.get("status_id") in (ST_SUCCESS, ST_CLOSED):
+                continue
+            if (r.get("name") or "").strip() == want_name:
+                close_unsorted_as_dup(uid, client, r["id"],
+                                      "сделка уже создана webhook MAX-бота (bot_started)")
+                log(f"  лоток MAX ({client}): сделка {r['id']} уже создана webhook — дубль закрыт")
+                return 1
+    except Exception as e:
+        log(f"  лоток MAX: проверка дублей webhook не удалась ({e}) — продолжаю штатно")
     acc = amo("POST", f"/api/v4/leads/unsorted/{uid}/accept", {})
     new_id = ((acc.get("_embedded") or {}).get("leads") or [{}])[0].get("id")
     if not new_id:
         raise RuntimeError("accept не вернул id сделки")
-    client = ((meta.get("client") or {}).get("name") or meta.get("from") or "").strip()
     short = f"MAX — {client}" if client else "MAX — обращение"
     log(f"  лоток: принят диалог MAX ({client or 'без имени'}) -> сделка {new_id}")
     amo("PATCH", "/api/v4/leads", [{"id": new_id, "name": short, "responsible_user_id": BADRI,
@@ -1129,6 +1153,20 @@ def process_closed_task_loops(now, skip_ids=None):
                             f"детерминированное правило F22, без LLM. Ручное закрытие финально."}}])
                 close_my_tasks(lid)
             log(f"  цикл задачи {lid}: результат «{result_txt[:50]}» → сделка закрыта (F22)")
+            handled += 1
+            continue
+        # F59: клиент уехал/в отъезде — отложенный возврат через 5 дней,
+        # детерминированно, без LLM (иначе LLM ставит 12-часовые дожимы
+        # и владелец видит «я закрываю — оно возвращается» каждый день).
+        if GONE_RE.search(result_txt):
+            if not DRY_RUN:
+                due = int(now.timestamp()) + 5 * 86400
+                upsert_task(lid, "Kimi для Бадри: Далее: перезвонить клиенту "
+                                 "(уехал/в отъезде) — уточнить сроки визита", BADRI, due)
+                amo("POST", f"/api/v4/leads/{lid}/notes", [{"note_type": "common", "params": {
+                    "text": f"Задача закрыта сотрудником («{result_txt[:120]}») — клиент уехал, "
+                            f"возврат через 5 дней (F59, без LLM)."}}])
+            log(f"  цикл задачи {lid}: «{result_txt[:50]}» → возврат через 5 дней (F59)")
             handled += 1
             continue
         try:

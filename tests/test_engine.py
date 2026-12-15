@@ -146,14 +146,30 @@ class TestReviewDone(unittest.TestCase):
 class TestResultCloseRe(unittest.TestCase):
     def test_terminal_results(self):
         cases = ["не актуально", "Не дозвонился", "не отвечает", "сбросил звонок",
-                 "уже сделал у других", "передумал", "не наш профиль", "закрыть"]
+                 "уже сделал у других", "передумал", "не наш профиль", "закрыть",
+                 "не на связи по форсункам", "абонент недоступен"]
         for c in cases:
             self.assertTrue(R.RESULT_CLOSE_RE.search(c.lower()), c)
     def test_live_results_not_terminal(self):
         cases = ["перезвонил, договорились о завтра", "приехал", "думает",
-                 "согласовал визит на субботу"]
+                 "согласовал визит на субботу", "уехал, вернётся в пятницу"]
         for c in cases:
             self.assertFalse(R.RESULT_CLOSE_RE.search(c.lower()), c)
+
+
+class TestF59GoneRe(unittest.TestCase):
+    """F59 (15.12): «уехал/не в сити» — отложенный возврат через 5 дней,
+    не 12-часовой дожим и не закрытие сделки."""
+
+    def test_gone_matched(self):
+        for c in ["не в сити", "уехал", "уехала на неделю", "в отъезде",
+                  "в другом городе", "вернётся после 20"]:
+            self.assertTrue(R.GONE_RE.search(c.lower()), c)
+
+    def test_live_not_gone(self):
+        for c in ["приехал", "думает", "согласовал визит", "не актуально"]:
+            self.assertFalse(R.GONE_RE.search(c.lower()), c)
+
 
 
 class TestF58ThinkingRe(unittest.TestCase):
