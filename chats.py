@@ -1367,7 +1367,13 @@ def followup_engine(tok):
                              "status_id": ST_PRIEDET,
                              "responsible_user_id": KONSTANTIN}])
                         d = (now + timedelta(days=1)).date()
-                        add_task(lid, "Kimi для Константина: за день до приезда написать "
+                        # F60 (кейс денис 15.12): два соседних прогона оба
+                        # прошли ветку и дали пару одинаковых контрольных задач
+                        # (вторая закрыла первую и создалась заново). Уже есть
+                        # открытая «за день до приезда» — не пересоздаём.
+                        if not any("за день до приезда" in (t.get("text") or "")
+                                   for t in open_tasks_by_id(lid)):
+                            add_task(lid, "Kimi для Константина: за день до приезда написать "
                                  "«всё получается? Приедете?» "
                                  f"({(l.get('name') or 'сделка')[:50]}). Далее: подтвердил → "
                                  "«Приехал» по факту; перенос → новая дата + задача",
@@ -1474,7 +1480,10 @@ def followup_engine(tok):
                      "status_id": ST_PRIEDET,
                      "responsible_user_id": KONSTANTIN}])
                 d = (now + timedelta(days=1)).date()
-                add_task(lid, "Kimi для Константина: за день до приезда подтвердить "
+                # F60: не дублируем контрольную задачу, если уже есть открытая
+                if not any("за день до приезда" in (t.get("text") or "")
+                           for t in open_tasks_by_id(lid)):
+                    add_task(lid, "Kimi для Константина: за день до приезда подтвердить "
                          "запись «всё получается? Приедете?» "
                          f"({(l.get('name') or 'сделка')[:50]}). Далее: подтвердил → "
                          "«Приехал» по факту; перенос → новая дата + задача",
@@ -1937,6 +1946,17 @@ def run():
             new_id = ((acc.get("_embedded") or {}).get("leads") or [{}])[0].get("id")
             if not new_id:
                 raise RuntimeError("accept не вернул id сделки")
+            # F60 (кейс ЮГАвтоВыкуп 14.12): Бадри закрыл/обработал заявку в
+            # лотке В ТУ ЖЕ МИНУТУ, пока шёл прогон — accept движком вернул
+            # сделку в «Тёплые» поверх ручного закрытия. Перед любыми правками
+            # перечитываем статус: сделка уже закрыта → только заметка.
+            st_now = amo("GET", f"/api/v4/leads/{new_id}", None).get("status_id")
+            if st_now in (142, ST_CLOSED):
+                amo("POST", f"/api/v4/leads/{new_id}/notes", [{"note_type": "common", "params": {
+                    "text": "F60: заявка принята движком, но сотрудник уже закрыл/обработал её "
+                            "во время прогона — статус НЕ меняем, в воронку не возвращаем."}}])
+                done["skip"] += 1
+                continue
 
             note = "\n".join([
                 f"Разбор чата Авито: {now.strftime('%d.%m.%Y %H:%M')}",
@@ -1973,7 +1993,18 @@ def run():
                               "не наш профиль → закрыть 143 с причиной.",
                               BADRI, tomorrow_10_msk()))
             else:
-                if r.get("said_will_come") or phone:
+                if not client_wrote(msgs):
+                    # F60 (кейс Самойлов 15.12): чат открыт без сообщения
+                    # («просмотрел номер» / «создал чат») — «Когда приедет?»
+                    # семантически неверно, клиент ещё ничего не спросил.
+                    patch["status_id"] = ST_TEPLY
+                    patch["responsible_user_id"] = KONSTANTIN
+                    tasks.append(("Kimi для Константина: первичный контакт — "
+                                  f"клиент {cname} открыл чат/посмотрел номер, "
+                                  "но не написал. Далее: написать первым по существу "
+                                  "→ схема «Когда приедет?»; молчит → дожим и закрытие",
+                                  KONSTANTIN, tomorrow_10_msk()))
+                elif r.get("said_will_come") or phone:
                     patch["status_id"] = ST_PRIEDET
                     patch["responsible_user_id"] = KONSTANTIN
                     tasks.append(("Kimi для Константина: Приехал? {lead}. Далее: подтвердил "
