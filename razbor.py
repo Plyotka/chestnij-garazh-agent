@@ -1197,6 +1197,11 @@ def process_closed_task_loops(now, skip_ids=None):
             elif action == "task" and d.get("task_text"):
                 resp_id = KONSTANTIN if d.get("responsible") == "Константин" else BADRI
                 text = str(d["task_text"]).strip()
+                # F61 (17.12): LLM ставит «Kimi для Бадри|Константина:» —
+                # двойной ярлык путает. Снимаем его, дальше префикс-логика
+                # (F25) поставит чистый по выбранному ответственному.
+                if "|" in text.split(":")[0]:
+                    text = text.split(":", 1)[1].strip()
                 # F25: префикс «Kimi для …» обязателен — без него задача
                 # невидима для дедупа контура и плодятся дубли (Kia Rio 12.11).
                 if not text.startswith(("Kimi для", "Далее:")):
