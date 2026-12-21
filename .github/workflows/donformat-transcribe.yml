@@ -1,0 +1,52 @@
+name: donformat-transcribe
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Режим: diag без записи, shadow без записи, live с записью в amoCRM'
+        required: false
+        default: 'shadow'
+        type: choice
+        options: [diag, shadow, live]
+      lookback_hours:
+        description: 'Глубина поиска звонков, часов'
+        required: false
+        default: '36'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: donformat-transcribe
+  cancel-in-progress: false
+
+jobs:
+  transcribe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AMO_TOKEN: ${{ secrets.DONFORMAT_AMO_TOKEN }}
+      YC_API_KEY: ${{ secrets.YC_API_KEY }}
+      YC_FOLDER_ID: ${{ secrets.YC_FOLDER_ID }}
+      TRANSCRIBE_MODE: ${{ github.event.inputs.mode || vars.DONFORMAT_TRANSCRIBE_MODE || 'shadow' }}
+      LOOKBACK_H: ${{ github.event.inputs.lookback_hours || '36' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: donformat-transcribe/transcribe_state.json
+          key: donformat-transcribe-state-${{ github.run_id }}
+          restore-keys: donformat-transcribe-state-
+      - name: Transcribe DonFormat calls
+        run: python3 donformat-transcribe/transcribe.py | tee donformat-transcribe/run.out
+      - name: Upload run log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: donformat-transcribe-log-${{ github.run_id }}
+          path: donformat-transcribe/run.out
+          retention-days: 14
