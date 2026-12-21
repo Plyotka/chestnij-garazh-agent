@@ -18,14 +18,14 @@ MODE = os.environ.get("TRANSCRIBE_MODE", "shadow").lower()
 STT_MODEL = os.environ.get("STT_MODEL", "general:rc")
 MIN_DUR_SEC = int(os.environ.get("MIN_DUR_SEC", "8"))
 LOOKBACK_H = int(os.environ.get("LOOKBACK_H", "36"))
-MAX_CALLS_PER_RUN = int(os.environ.get("MAX_CALLS_PER_RUN", "5"))
+MAX_CALLS_PER_RUN = int(os.environ.get("MAX_CALLS_PER_RUN", "2"))
 MSK = timezone(timedelta(hours=3))
 
 STT_BASE = "https://stt.api.cloud.yandex.net"
 STT_URL = STT_BASE + "/stt/v3/recognizeFileAsync"
 STT_RESULTS_URL = STT_BASE + "/stt/v3/getRecognition"
 OP_URL = "https://operation.api.cloud.yandex.net/operations/"
-POLL_SEC, POLL_TIMEOUT = 5, 300
+POLL_SEC, POLL_TIMEOUT = 5, 600
 MAX_AUDIO_BYTES = 30 * 1024 * 1024
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "transcribe_state.json")
 OUR_MARK = "SpeechKit"
@@ -244,8 +244,13 @@ def stt_result(operation_id):
 
 def _fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": "donformat-transcribe/1.0"})
-    with urllib.request.urlopen(req, timeout=90) as response:
-        return response.read()
+    try:
+        with urllib.request.urlopen(req, timeout=90) as response:
+            return response.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise EmptyRecording("запись на АТС не найдена (404)") from exc
+        raise
 
 
 def download_recording(link):
@@ -316,10 +321,11 @@ def transcribe_audio(data):
         parts = split_stereo(data, audio_format)
         if not parts:
             raise RuntimeError("не удалось разделить стереозапись на каналы")
-        segments = []
-        for tag, mono in enumerate(parts):
-            operation_id = stt_start(mono, "WAV", speakers=False)
+        operations = [stt_start(mono, "WAV", speakers=False) for mono in parts]
+        for operation_id in operations:
             stt_wait(operation_id)
+        segments = []
+        for tag, operation_id in enumerate(operations):
             segments += [{**segment, "tag": str(tag)} for segment in parse_segments(stt_result(operation_id))]
         return group_turns(segments), audio_format, 2
     operation_id = stt_start(data, audio_format, speakers=True)
