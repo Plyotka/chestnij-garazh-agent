@@ -290,10 +290,12 @@ def split_stereo(data, audio_format):
         outputs = []
         for channel in (0, 1):
             destination = source + f".ch{channel}.wav"
-            subprocess.run(
-                ["ffmpeg", "-v", "error", "-y", "-i", source, "-map_channel", f"0.0.{channel}",
-                 "-ac", "1", "-sample_fmt", "s16", destination],
-                check=True, capture_output=True, timeout=120)
+            result = subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-i", source,
+                 "-af", f"pan=mono|c0=c{channel}", "-ac", "1", "-sample_fmt", "s16", destination],
+                capture_output=True, text=True, timeout=120)
+            if result.returncode != 0:
+                raise RuntimeError(result.stderr[-300:])
             with open(destination, "rb") as handle:
                 outputs.append(handle.read())
             os.unlink(destination)
@@ -312,13 +314,14 @@ def transcribe_audio(data):
     log(f"    формат {audio_format}, каналов: {channels or '?'}, {len(data)//1024} КБ")
     if channels == 2:
         parts = split_stereo(data, audio_format)
-        if parts:
-            segments = []
-            for tag, mono in enumerate(parts):
-                operation_id = stt_start(mono, "WAV", speakers=False)
-                stt_wait(operation_id)
-                segments += [{**segment, "tag": str(tag)} for segment in parse_segments(stt_result(operation_id))]
-            return group_turns(segments), audio_format, 2
+        if not parts:
+            raise RuntimeError("не удалось разделить стереозапись на каналы")
+        segments = []
+        for tag, mono in enumerate(parts):
+            operation_id = stt_start(mono, "WAV", speakers=False)
+            stt_wait(operation_id)
+            segments += [{**segment, "tag": str(tag)} for segment in parse_segments(stt_result(operation_id))]
+        return group_turns(segments), audio_format, 2
     operation_id = stt_start(data, audio_format, speakers=True)
     stt_wait(operation_id)
     return group_turns(parse_segments(stt_result(operation_id))), audio_format, 1
