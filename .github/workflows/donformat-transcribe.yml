@@ -36,13 +36,17 @@ jobs:
       LOOKBACK_H: ${{ github.event.inputs.lookback_hours || '36' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure ffprobe is available
+        run: if ! command -v ffprobe >/dev/null 2>&1; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
       - uses: actions/cache@v4
         with:
           path: donformat-transcribe/transcribe_state.json
           key: donformat-transcribe-state-${{ github.run_id }}
           restore-keys: donformat-transcribe-state-
       - name: Transcribe DonFormat calls
-        run: python3 donformat-transcribe/transcribe.py | tee donformat-transcribe/run.out
+        run: |
+          set -o pipefail
+          python3 donformat-transcribe/transcribe.py | tee donformat-transcribe/run.out
       - name: Upload run log
         if: always()
         uses: actions/upload-artifact@v4
