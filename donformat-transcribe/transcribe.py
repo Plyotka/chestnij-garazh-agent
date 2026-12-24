@@ -25,7 +25,7 @@ STT_BASE = "https://stt.api.cloud.yandex.net"
 STT_URL = STT_BASE + "/stt/v3/recognizeFileAsync"
 STT_RESULTS_URL = STT_BASE + "/stt/v3/getRecognition"
 OP_URL = "https://operation.api.cloud.yandex.net/operations/"
-POLL_SEC, POLL_TIMEOUT = 5, 600
+POLL_SEC, POLL_TIMEOUT = 5, int(os.environ.get("POLL_TIMEOUT", "1800"))
 MAX_AUDIO_BYTES = 30 * 1024 * 1024
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "transcribe_state.json")
 OUR_MARK = "SpeechKit"
@@ -321,7 +321,8 @@ def split_stereo(data, audio_format):
         return None
 
 
-def transcribe_audio(data):
+def start_recognition(data):
+    """Запускает операции SpeechKit и возвращает job для finish_recognition."""
     audio_format = detect_audio_format(data)
     if not audio_format:
         raise RuntimeError(f"неизвестный формат записи: {data[:8]!r}")
@@ -331,16 +332,29 @@ def transcribe_audio(data):
         parts = split_stereo(data, audio_format)
         if not parts:
             raise RuntimeError("не удалось разделить стереозапись на каналы")
-        operations = [stt_start(mono, "WAV", speakers=False) for mono in parts]
-        for operation_id in operations:
-            stt_wait(operation_id)
-        segments = []
+        return {"audio_format": audio_format, "channels": 2,
+                "operations": [stt_start(mono, "WAV", speakers=False) for mono in parts]}
+    return {"audio_format": audio_format, "channels": 1,
+            "operations": [stt_start(data, audio_format, speakers=True)]}
+
+
+def finish_recognition(job):
+    """Дожидается операций и собирает реплики. TimeoutError — операции ещё висят."""
+    operations = job["operations"]
+    for operation_id in operations:
+        stt_wait(operation_id)
+    segments = []
+    if job["channels"] == 2:
         for tag, operation_id in enumerate(operations):
             segments += [{**segment, "tag": str(tag)} for segment in parse_segments(stt_result(operation_id))]
-        return group_turns(segments), audio_format, 2
-    operation_id = stt_start(data, audio_format, speakers=True)
-    stt_wait(operation_id)
-    return group_turns(parse_segments(stt_result(operation_id))), audio_format, 1
+    else:
+        segments = parse_segments(stt_result(operations[0]))
+    return group_turns(segments), job["audio_format"], job["channels"]
+
+
+def transcribe_audio(data):
+    job = start_recognition(data)
+    return finish_recognition(job)
 
 
 def recent_calls(now_ts):
@@ -371,9 +385,47 @@ def load_state():
 
 
 def save_state(state):
-    items = sorted(state.items(), key=lambda item: item[1])[-2000:]
+    items = sorted(state.items(), key=lambda item: str(item[1]))[-2000:]
     with open(STATE_FILE, "w", encoding="utf-8") as handle:
         json.dump(dict(items), handle)
+
+
+def pending_jobs(state):
+    return (state.get("__pending__") or {}).items()
+
+
+def store_pending(state, call_id, call, lead_id, job, now_ts):
+    pending = state.setdefault("__pending__", {})
+    pending[str(call_id)] = {"call": call, "lead_id": lead_id, "job": job, "ts": now_ts}
+
+
+def finish_pending(state, now_ts):
+    """Дожидается зависшие операции SpeechKit из прошлых прогонов."""
+    pending = state.get("__pending__") or {}
+    if not pending:
+        return
+    log(f"незавершённых операций с прошлых прогонов: {len(pending)}")
+    for call_id, item in list(pending.items()):
+        call, lead_id, job = item["call"], item["lead_id"], item["job"]
+        try:
+            turns, audio_format, channels = finish_recognition(job)
+        except TimeoutError:
+            log(f"  операция по звонку {call_id} ещё не завершилась — оставляем на следующий прогон")
+            continue
+        text = build_note(call, turns, channels)
+        if not turns or len(clean_text(text)) < 60:
+            log(f"  звонок {call_id}: текста мало, заметку не создаю")
+            state[call_id] = now_ts
+        elif MODE == "live":
+            amo("POST", f"/api/v4/leads/{lead_id}/notes", [{"note_type": "common", "params": {"text": text}}])
+            log(f"  звонок {call_id} → сделка {lead_id}: дописано {len(turns)} реплик ({audio_format}, {channels} кан.)")
+            state[call_id] = now_ts
+        else:
+            log(f"  звонок {call_id} → сделка {lead_id}: [shadow] {len(turns)} реплик")
+            state[call_id] = now_ts
+        pending.pop(call_id, None)
+    if not pending:
+        state.pop("__pending__", None)
 
 
 def run_diag(calls):
@@ -404,6 +456,7 @@ def run():
         return
 
     state = load_state()
+    finish_pending(state, now_ts)
     notes_cache = {}
     done, skipped, errors = 0, 0, []
     for call in calls:
@@ -429,7 +482,16 @@ def run():
             skipped += 1
             continue
         try:
-            turns, audio_format, channels = transcribe_audio(download_recording(params["link"]))
+            job = start_recognition(download_recording(params["link"]))
+            try:
+                turns, audio_format, channels = finish_recognition(job)
+            except TimeoutError:
+                store_pending(state, call_id, call, lead_id, job, now_ts)
+                log(f"  звонок {call_id}: STT не завершился за {POLL_TIMEOUT}с — перепроверим в следующем прогоне")
+                done += 1
+                if done >= MAX_CALLS_PER_RUN:
+                    break
+                continue
             text = build_note(call, turns, channels)
             if not turns or len(clean_text(text)) < 60:
                 log(f"  звонок {call_id}: текста мало, заметку не создаю")
