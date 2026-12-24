@@ -157,12 +157,22 @@ def group_turns(segments):
     return turns
 
 
-def build_note(call, turns):
+def speaker_label(tag, channels, mono_tags=()):
+    if channels == 2:
+        return "Клиент" if tag == "0" else "Менеджер"
+    if tag in mono_tags:
+        return f"Спикер {mono_tags.index(tag) + 1}"
+    return "Спикер"
+
+
+def build_note(call, turns, channels=None):
     params = call.get("params") or {}
     direction = "входящего" if call.get("note_type") == "call_in" else "исходящего"
+    mono_tags = list(dict.fromkeys(turn["tag"] for turn in turns if turn["tag"] not in (None, "")))
     lines = [f"Расшифровка {direction} звонка от {params.get('phone') or '—'} "
              f"(авто, {OUR_MARK}; call_id={call.get('id')}):"]
-    lines += [f"— {turn['text']}" for turn in turns if turn["text"]]
+    lines += [f"{speaker_label(turn['tag'], channels, mono_tags)}: {turn['text']}"
+              for turn in turns if turn["text"]]
     return "\n".join(lines)
 
 
@@ -377,7 +387,7 @@ def run_diag(calls):
     params = call["params"]
     log(f"diag: звонок {call['id']}, сделка {call.get('entity_id')}, {params.get('duration')}с")
     turns, audio_format, channels = transcribe_audio(download_recording(params["link"]))
-    text = build_note(call, turns)
+    text = build_note(call, turns, channels)
     log(f"--- diag: {len(turns)} реплик, {audio_format}, каналов {channels}; в amo НЕ пишем ---")
     print(text)
 
@@ -420,7 +430,7 @@ def run():
             continue
         try:
             turns, audio_format, channels = transcribe_audio(download_recording(params["link"]))
-            text = build_note(call, turns)
+            text = build_note(call, turns, channels)
             if not turns or len(clean_text(text)) < 60:
                 log(f"  звонок {call_id}: текста мало, заметку не создаю")
                 state[str(call_id)] = now_ts
