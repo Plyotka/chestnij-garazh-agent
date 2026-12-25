@@ -197,7 +197,7 @@
    "finish": "2027-01-06T07:55:17"
   },
   "8305404281": {
-   "status": "active",
+   "status": "old",
    "finish": "2027-01-06T07:55:17"
   },
   "8308025491": {
@@ -570,98 +570,98 @@
    "views": 0
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-23",
+   "contacts": 6,
+   "views": 0
+  },
+  {
+   "date": "2026-12-24",
    "contacts": 11,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
-   "views": 0
-  },
-  {
-   "date": "2026-12-23",
-   "contacts": 6,
    "views": 0
   },
   {
@@ -725,7 +725,7 @@
    "views": 0
   }
  ],
- "saved_at": "2026-12-25T17:06:43.387117+03:00",
+ "saved_at": "2026-12-25T18:06:28.064534+03:00",
  "last_package": {
   "date": "2026-11-06T03:15",
   "deleted": 33,
