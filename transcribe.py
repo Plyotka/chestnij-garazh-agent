@@ -58,7 +58,10 @@ STT_BASE = "https://stt.api.cloud.yandex.net"
 STT_URL = STT_BASE + "/stt/v3/recognizeFileAsync"
 STT_RESULTS_URL = STT_BASE + "/stt/v3/getRecognition"
 OP_URL = "https://operation.api.cloud.yandex.net/operations/"
-POLL_SEC, POLL_TIMEOUT = 5, 300
+POLL_SEC = 5
+# 27–28.12: после инцидента Yandex Cloud операции SpeechKit висли >300 с.
+# Даём 15 минут: очередь Яндекса просела, но операции досчитывались позже.
+POLL_TIMEOUT = int(os.environ.get("STT_POLL_TIMEOUT", "900"))
 MAX_AUDIO_BYTES = 30 * 1024 * 1024
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "transcribe_state.json")
@@ -475,9 +478,13 @@ def run():
         return
 
     done_n, skipped, errors = 0, [], []
+    consec_err = 0  # автоматический выключатель: сервис лежит — не жечь окно прогона
     notes_cache = {}
     for call in calls:
         cid = call.get("id")
+        if consec_err >= 3:
+            log("  3 ошибки подряд — прерываю прогон, продолжим со следующего")
+            break
         if str(cid) in state:
             continue
         ok, why = should_transcribe(call, now_ts)
@@ -518,6 +525,7 @@ def run():
                     f"{clean_text(text)[:120]!r}")
             state[str(cid)] = now_ts
             done_n += 1
+            consec_err = 0
             if done_n >= MAX_CALLS_PER_RUN:
                 log(f"  лимит прогона ({MAX_CALLS_PER_RUN}) — остальное в следующий раз")
                 break
@@ -530,9 +538,11 @@ def run():
             else:
                 # свежий звонок — запись могла ещё не опубликоваться, повторим
                 errors.append({"call": cid, "error": f"запись не готова ({e})"})
+                consec_err += 1
                 log(f"  звонок {cid}: запись не готова ({e}), повторим")
         except Exception as e:
             errors.append({"call": cid, "error": str(e)[:250]})
+            consec_err += 1
             log(f"  звонок {cid}: ОШИБКА {str(e)[:200]}")
 
     save_state(state)
