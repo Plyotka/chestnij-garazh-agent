@@ -1372,6 +1372,26 @@ def run():
             razbors = [n for n, t in texts if t.startswith("Разбор звонка:")]
             last_razbor = max((n.get("created_at", 0) for n in razbors), default=0)
             fresh = [n for n in trans if n.get("created_at", 0) > last_razbor]
+            if not trans:
+                # F62: сделки АТС («Входящий/Исходящий звонок …») без единой
+                # расшифровки — при деградации STT разбор молчит и сделка
+                # сидит без задачи. Ставим прозвон вручную (антидубль
+                # upsert_task). Пропущенные не трогаем — там свой контур.
+                if lname.startswith(("входящий звонок", "исходящий звонок")):
+                    calls0 = [n for n in notes
+                              if n.get("note_type") in ("call_in", "call_out")]
+                    if calls0:
+                        last_call0 = max(n.get("created_at", 0) for n in calls0)
+                        wait0 = (now.timestamp() - last_call0) / 3600.0
+                        if wait0 > 6:
+                            task = (f"Kimi для Бадри: нет расшифровки "
+                                    f"{int(wait0)} ч — прозвонить вручную "
+                                    f"({lname[:40]})")
+                            if not DRY_RUN:
+                                upsert_task(lid, task, BADRI, today_18_msk())
+                            log(f"  сделка {lid}: нет расшифровки "
+                                f"{int(wait0)} ч — задача на ручной прозвон")
+                continue
             if not fresh:
                 continue
             # 3) свежий звонок без расшифровки — Войси не успел, переносим
